@@ -166,12 +166,18 @@ hardening, the bind address, and the restricted profile.
 | [Project structure and development](docs/12_development.md) | Repository layout, rebuilds, the `custom` role, inspecting DICOM files |
 | [dcmqridx behavior](docs/06_dcmqridx_behavior.md) | When the PACS indexes its test data |
 | [README policy](docs/contributing/README_POLICY.md) | Rules that `scripts/readme_lint.py` enforces for this file |
+| [Ecosystem integration](docs/ECOSYSTEM.md) | Role in the 14-repository kcenon ecosystem and peer repositories |
 
 Earlier design documents: [DCMTK and DICOM research](docs/01_research_dcmtk_dicom.md),
 [Docker approaches](docs/02_research_docker_approaches.md),
 [architecture design](docs/03_architecture_design.md), and
 [work plan](docs/04_work_plan.md). Where they differ, this README and the
 pages above apply.
+
+## Ecosystem Integration
+
+`dcmtk-docker` serves as the standalone DICOM PACS integration test peer for [pacs_system](https://github.com/kcenon/pacs_system), [pacs_bridge](https://github.com/kcenon/pacs_bridge), and [dicom_viewer](https://github.com/kcenon/dicom_viewer) in the kcenon ecosystem.
+See [docs/ECOSYSTEM.md](docs/ECOSYSTEM.md) and [kcenon Ecosystem Overview](https://github.com/kcenon/common_system/blob/main/docs/ECOSYSTEM_OVERVIEW.md) for details.
 
 ## License
 
