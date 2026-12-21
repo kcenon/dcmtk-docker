@@ -1,3 +1,13 @@
+---
+doc_id: "DCM-GUID-007"
+doc_title: "README Evidence Policy"
+doc_version: "1.0.0"
+doc_date: "2026-12-21"
+doc_status: "Released"
+project: "dcmtk-docker"
+category: "GUID"
+---
+
 # README Evidence Policy
 
 The root [README](../../README.md) is the entry page: status, quick start,
@@ -13,7 +23,7 @@ Run from the repository root:
 
 ```sh
 python3 -m unittest discover -s scripts/tests -p 'test_readme_lint.py'
-python3 scripts/readme_lint.py
+python3 scripts/readme_lint.py README.md README.kr.md
 ```
 
 The [standard-library linter](../../scripts/readme_lint.py) checks `README.md` by
@@ -22,9 +32,10 @@ and `--root` for other checkouts or fixtures. Findings use
 `path:line: rule: message`. Violations and unreadable files return a nonzero
 status. It never uses the network.
 [Documentation Audit](../../.github/workflows/doc-audit.yml) runs the tests and
-the linter on pull requests that change the README, `VERSION`, `docs/`, the
-linter, or a workflow file. `.dockerignore` keeps the linter and its tests out
-of the Docker build context, so they never reach the image.
+the linter on pull requests that change `README.md`, `README.kr.md`, `CLAUDE.md`,
+`VERSION`, `docs/`, the linter, or a workflow file. `.dockerignore` keeps the
+linter and its tests out of the Docker build context, so they never reach the
+image.
 
 ## Status and Release
 

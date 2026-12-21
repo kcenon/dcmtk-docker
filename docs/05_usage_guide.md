@@ -1,3 +1,13 @@
+---
+doc_id: "DCM-GUID-001"
+doc_title: "Usage Guide"
+doc_version: "1.0.0"
+doc_date: "2026-12-21"
+doc_status: "Released"
+project: "dcmtk-docker"
+category: "GUID"
+---
+
 # Usage Guide
 
 > Detailed usage guide for the DCMTK PACS Docker test environment.
@@ -92,6 +102,16 @@ The `up` command automatically:
    to be healthy before starting. Its own health check succeeds only after test
    data generation finishes, so `docker compose up --wait` waits for complete
    fixtures as well as ready DICOM services.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/multi-role-image-pattern-dark.svg">
+  <img src="assets/diagrams/multi-role-image-pattern.svg" alt="Single hardened image and ROLE-based container dispatch">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/docker-network-topology-dark.svg">
+  <img src="assets/diagrams/docker-network-topology.svg" alt="5-service Docker network and storage topology on dicom-net">
+</picture>
 
 ---
 
@@ -319,6 +339,11 @@ findscu -v -S -aet TEST_SCU -aec DCMTK_PACS pacs-server 11112 \
 
 Requests the PACS to send images to a registered destination.
 The destination must be listed in the PACS HostTable.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/dimse-cmove-flow-dark.svg">
+  <img src="assets/diagrams/dimse-cmove-flow.svg" alt="DIMSE C-MOVE request and C-STORE sub-operation flow">
+</picture>
 
 ```bash
 # Retrieve a study to storescp-receiver

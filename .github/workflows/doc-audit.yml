@@ -11,6 +11,8 @@ on:
     branches: [develop, main]
     paths:
       - 'README.md'
+      - 'README.kr.md'
+      - 'CLAUDE.md'
       - 'VERSION'
       - 'docs/**'
       - 'scripts/readme_lint.py'
@@ -32,5 +34,5 @@ jobs:
       - name: Test README lint
         run: python3 -m unittest discover -s scripts/tests -p 'test_readme_lint.py'
 
-      - name: Lint README
-        run: python3 scripts/readme_lint.py README.md
+      - name: Lint READMEs
+        run: python3 scripts/readme_lint.py README.md README.kr.md

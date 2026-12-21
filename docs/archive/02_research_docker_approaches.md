@@ -1,3 +1,15 @@
+---
+doc_id: "DCM-GUID-902"
+doc_title: "Docker Approaches for DCMTK and PACS Test Environments (Archived 0.1.0)"
+doc_version: "0.1.0"
+doc_date: "2026-05-30"
+doc_status: "Deprecated"
+project: "dcmtk-docker"
+category: "GUID"
+---
+
+> **Deprecated / Archived**: This early 0.1.0 Docker evaluation (`debian:bookworm-slim`, DCMTK `3.6.7`) is preserved for historical reference. The active `v0.3.0` environment built on `debian:trixie-slim`, DCMTK `3.6.9`, and the 5-service Compose topology superseded it; see [ARCHITECTURE.md](../ARCHITECTURE.md), [ARCHITECTURE.kr.md](../ARCHITECTURE.kr.md), and [README.md](../../README.md).
+
 # Docker Approaches for DCMTK and PACS Test Environments
 
 Research document covering existing Docker images, base image selection, installation approaches,

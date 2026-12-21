@@ -1,3 +1,15 @@
+---
+doc_id: "DCM-PROJ-901"
+doc_title: "Implementation Work Plan (Archived 0.1.0)"
+doc_version: "0.1.0"
+doc_date: "2026-05-30"
+doc_status: "Deprecated"
+project: "dcmtk-docker"
+category: "PROJ"
+---
+
+> **Deprecated / Archived**: This early 0.1.0 implementation plan (`debian:bookworm-slim`, DCMTK `3.6.7`) is preserved for historical reference. The active `v0.3.0` stack on `debian:trixie-slim`, DCMTK `3.6.9`, and the 5-service Compose architecture superseded it; see [ARCHITECTURE.md](../ARCHITECTURE.md), [12_development.md](../12_development.md), and [README.md](../../README.md).
+
 # Implementation Work Plan
 
 > Step-by-step implementation plan for the Docker-based DCMTK PACS test environment.

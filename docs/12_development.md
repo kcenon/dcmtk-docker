@@ -1,3 +1,13 @@
+---
+doc_id: "DCM-GUID-006"
+doc_title: "Project Structure and Development"
+doc_version: "1.0.0"
+doc_date: "2026-12-21"
+doc_status: "Released"
+project: "dcmtk-docker"
+category: "GUID"
+---
+
 # Project Structure and Development
 
 Part of the dcmtk-docker documentation; start from the [README](../README.md).
@@ -18,8 +28,10 @@ dcmtk-docker/
 ├── LICENSE                             # MIT license
 ├── .dockerignore                       # Build context exclusions
 ├── .github/
-│   └── workflows/                      # Documentation, isolation, and release CI
+│   └── workflows/                      # Documentation, isolation, and host-tests CI
+├── CLAUDE.md                           # AI assistant and maintainer context guide
 ├── README.md                           # Entry page: status, quick start, docs links
+├── README.kr.md                        # Korean entry page
 ├── patches/                            # Patches applied to Debian DCMTK sources
 ├── config/
 │   ├── dcmqrscp-primary.cfg.template              # Primary PACS config template
@@ -41,6 +53,9 @@ dcmtk-docker/
 │   ├── test-storage-recovery.sh        # Verify storage recovery behavior
 │   ├── wait-for-pacs.sh                # Readiness polling
 │   └── tests/
+│       ├── test_ci_runtime_changes.py  # Tests for CI runtime path classification
+│       ├── test_pacs_cli.py            # Tests for pacs.sh CLI forwarding
+│       ├── test_pacs_compose_files.py  # Tests for Compose overlay preservation
 │       └── test_readme_lint.py         # Behavior tests for readme_lint.py
 ├── data/
 │   └── dicom-templates/                # dump2dcm reference templates
@@ -68,10 +83,10 @@ dcmtk-docker/
 │   ├── test-helpers.sh                 # Shared test helpers
 │   └── test-all.sh                     # Full test suite runner
 └── docs/
-    ├── 01_research_dcmtk_dicom.md
-    ├── 02_research_docker_approaches.md
-    ├── 03_architecture_design.md
-    ├── 04_work_plan.md
+    ├── README.md                       # SSOT documentation registry (DCM-*)
+    ├── ARCHITECTURE.md                 # Active v0.3.0 architecture (English)
+    ├── ARCHITECTURE.kr.md              # Active v0.3.0 architecture (Korean)
+    ├── ECOSYSTEM.md                    # 14-repository kcenon ecosystem integration
     ├── 05_usage_guide.md
     ├── 06_dcmqridx_behavior.md
     ├── 07_dicom_operations.md
@@ -80,6 +95,13 @@ dcmtk-docker/
     ├── 10_security.md
     ├── 11_troubleshooting.md
     ├── 12_development.md
+    ├── archive/                        # Archived 0.1.0 baseline docs (Deprecated)
+    │   ├── 01_research_dcmtk_dicom.md
+    │   ├── 02_research_docker_approaches.md
+    │   ├── 03_architecture_design.md
+    │   └── 04_work_plan.md
+    ├── assets/
+    │   └── diagrams/                   # Declarative light/dark SVG diagrams
     └── contributing/
         └── README_POLICY.md
 ```
