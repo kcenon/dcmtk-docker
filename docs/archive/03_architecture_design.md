@@ -1,3 +1,15 @@
+---
+doc_id: "DCM-ARCH-901"
+doc_title: "System Architecture Design (Archived 0.1.0)"
+doc_version: "0.1.0"
+doc_date: "2026-05-30"
+doc_status: "Deprecated"
+project: "dcmtk-docker"
+category: "ARCH"
+---
+
+> **Deprecated / Archived**: This early 0.1.0 design document (`debian:bookworm-slim` / initial 4-container draft) is preserved for historical reference. The active `v0.3.0` architecture based on `debian:trixie-slim`, DCMTK `3.6.9`, patched `dcmqrscp`, and the 5-service topology superseded it; see [ARCHITECTURE.md](../ARCHITECTURE.md) and [ARCHITECTURE.kr.md](../ARCHITECTURE.kr.md).
+
 # System Architecture Design
 
 > Architecture document for the Docker-based DCMTK PACS test environment.

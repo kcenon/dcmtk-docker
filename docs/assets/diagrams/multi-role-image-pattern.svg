@@ -1,0 +1,195 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1108 732" width="1108" height="732" role="img" aria-label="Multi-role single Docker image build stages, non-root pacs user, and ROLE entrypoint dispatch to all 5 services and custom commands">
+  <title>Single Hardened Image and ROLE-Based Container Dispatch</title>
+  <defs>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.07"/>
+    </filter>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#4f46e5"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0d9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#d97706"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#9333ea"/>
+    </marker>
+    <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#e11d48"/>
+    </marker>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect width="1108" height="732" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="24" y="34" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a">Single Hardened Image and ROLE-Based Container Dispatch</text>
+  <text x="24" y="54" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" fill="#64748b">One multi-stage Dockerfile (debian:trixie-slim + DCMTK 3.6.9-* + patched dcmqrscp) dispatches all roles</text>
+  <g class="dg-pill">
+    <rect x="972.8" y="20" width="111.2" height="20" rx="10" fill="#ffffff" stroke="#10b981" stroke-width="1"/>
+    <text x="1028.4" y="33.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#065f46" text-anchor="middle">pacs:pacs (10001)</text>
+  </g>
+  <g class="dg-pill">
+    <rect x="870.3" y="20" width="94.4" height="20" rx="10" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+    <text x="917.5" y="33.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#1e40af" text-anchor="middle">DCMTK 3.6.9-*</text>
+  </g>
+  <g class="dg-pill">
+    <rect x="748.6" y="20" width="113.8" height="20" rx="10" fill="#ffffff" stroke="#6366f1" stroke-width="1"/>
+    <text x="805.4" y="33.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#3730a3" text-anchor="middle">debian:trixie-slim</text>
+  </g>
+  <line x1="24" y1="66" x2="1084" y2="66" stroke="#e2e8f0" stroke-width="1"/>
+  <g class="dg-container">
+    <rect x="24" y="78" width="1060" height="149.5" rx="10" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M34,78 h1040 a10,10 0 0 1 10,10 v18 h-1060 v-18 a10,10 0 0 1 10,-10 z" fill="#e0e7ff" opacity="0.90"/>
+    <line x1="24" y1="106" x2="1084" y2="106" stroke="#6366f1" stroke-width="0.8" opacity="0.45"/>
+    <text x="38" y="96.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#3730a3">Multi-Stage Dockerfile Build (Single Image for All Services)</text>
+    <rect x="994" y="83" width="80" height="18" rx="9" fill="#ffffff" stroke="#6366f1" stroke-width="1"/>
+    <text x="1034" y="95.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#3730a3" text-anchor="middle">Build Stages</text>
+  </g>
+  <g class="dg-card">
+    <rect x="38" y="116" width="336" height="97.5" rx="10" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M48,116 h316 a10,10 0 0 1 10,10 v18 h-336 v-18 a10,10 0 0 1 10,-10 z" fill="#e0e7ff" opacity="0.90"/>
+    <line x1="38" y1="144" x2="374" y2="144" stroke="#6366f1" stroke-width="0.8" opacity="0.45"/>
+    <text x="52" y="134.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#3730a3">Stage 1: base</text>
+    <rect x="278.4" y="121" width="85.6" height="18" rx="9" fill="#ffffff" stroke="#6366f1" stroke-width="1"/>
+    <text x="321.2" y="133.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#3730a3" text-anchor="middle">Digest Pinned</text>
+    <text x="52" y="160" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">debian:trixie-slim + dcmtk=3.6.9-*</text>
+    <text x="52" y="176.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">gettext-base (envsubst), netcat, openssl</text>
+    <text x="52" y="193" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">SCU &amp; codec binaries kept from apt</text>
+  </g>
+  <g class="dg-card">
+    <rect x="386" y="116" width="336" height="97.5" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M396,116 h316 a10,10 0 0 1 10,10 v18 h-336 v-18 a10,10 0 0 1 10,-10 z" fill="#dbeafe" opacity="0.90"/>
+    <line x1="386" y1="144" x2="722" y2="144" stroke="#3b82f6" stroke-width="0.8" opacity="0.45"/>
+    <text x="400" y="134.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1e40af">Stage 2: pacs-source / pacs-build</text>
+    <rect x="636" y="121" width="76" height="18" rx="9" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+    <text x="674" y="133.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#1e40af" text-anchor="middle">C++17 Patch</text>
+    <text x="400" y="160" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">Matches exact apt dcmtk source</text>
+    <text x="400" y="176.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">Applies atomic-store-filenames.patch</text>
+    <text x="400" y="193" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">Runs filename-reservation-test</text>
+  </g>
+  <g class="dg-card">
+    <rect x="734" y="116" width="336" height="97.5" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M744,116 h316 a10,10 0 0 1 10,10 v18 h-336 v-18 a10,10 0 0 1 10,-10 z" fill="#d1fae5" opacity="0.90"/>
+    <line x1="734" y1="144" x2="1070" y2="144" stroke="#10b981" stroke-width="0.8" opacity="0.45"/>
+    <text x="748" y="134.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#065f46">Stage 3: Hardened Runtime Image</text>
+    <rect x="992" y="121" width="68" height="18" rx="9" fill="#ffffff" stroke="#10b981" stroke-width="1"/>
+    <text x="1026" y="133.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#065f46" text-anchor="middle">USER pacs</text>
+    <text x="748" y="160" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">Patched /usr/local/bin/dcmqrscp</text>
+    <text x="748" y="176.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">Non-root pacs:pacs (uid/gid 10001)</text>
+    <text x="748" y="193" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">Owns /dicom and /etc/dcmtk; EXPOSE 11112</text>
+  </g>
+  <path d="M 554 227.5 L 554 243.5" fill="none" stroke="#2563eb" stroke-width="1.6" marker-end="url(#arrow-blue)"/>
+  <g class="dg-edge-label">
+    <rect x="439.8" y="226.5" width="228.4" height="18" rx="4" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="554" y="239" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#2563eb" text-anchor="middle">ENTRYPOINT /usr/local/bin/entrypoint.sh</text>
+  </g>
+  <g class="dg-card">
+    <rect x="24" y="245.5" width="1060" height="97.5" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M34,245.5 h1040 a10,10 0 0 1 10,10 v18 h-1060 v-18 a10,10 0 0 1 10,-10 z" fill="#dbeafe" opacity="0.90"/>
+    <line x1="24" y1="273.5" x2="1084" y2="273.5" stroke="#3b82f6" stroke-width="0.8" opacity="0.45"/>
+    <text x="38" y="264" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1e40af">Shared Entrypoint Initialization (scripts/entrypoint.sh)</text>
+    <rect x="984.4" y="250.5" width="89.6" height="18" rx="9" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+    <text x="1029.2" y="263" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#1e40af" text-anchor="middle">ROLE Dispatch</text>
+    <text x="38" y="289.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">1. Parse ROLE, AE_TITLE, DICOM_PORT, LOG_LEVEL, and transfer syntax presets (+xs/+xt/+xr, -xs/-xt/-xr)</text>
+    <text x="38" y="306" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">2. Render dcmqrscp template via envsubst and inject EXTRA_PEERS into HostTable when applicable</text>
+    <text x="38" y="322.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">3. Index synthetic fixtures once via dcmqridx (.indexed marker) or generate MWL (.wl + lockfile)</text>
+  </g>
+  <path d="M 554 343 L 554 359" fill="none" stroke="#0d9488" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
+  <g class="dg-edge-label">
+    <rect x="505.8" y="342" width="96.4" height="18" rx="4" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="554" y="354.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#0d9488" text-anchor="middle">case &quot;$ROLE&quot; in</text>
+  </g>
+  <g class="dg-container">
+    <rect x="24" y="361" width="1060" height="259" rx="10" fill="#f0fdfa" stroke="#14b8a6" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M34,361 h1040 a10,10 0 0 1 10,10 v18 h-1060 v-18 a10,10 0 0 1 10,-10 z" fill="#ccfbf1" opacity="0.90"/>
+    <line x1="24" y1="389" x2="1084" y2="389" stroke="#14b8a6" stroke-width="0.8" opacity="0.45"/>
+    <text x="38" y="379.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#115e59">Runtime Service Roles (5 Compose Services + custom One-Off Mode)</text>
+    <rect x="960.4" y="366" width="113.6" height="18" rx="9" fill="#ffffff" stroke="#14b8a6" stroke-width="1"/>
+    <text x="1017.2" y="378.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#115e59" text-anchor="middle">6 Dispatch Targets</text>
+  </g>
+  <g class="dg-card">
+    <rect x="38" y="399" width="336" height="97.5" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M48,399 h316 a10,10 0 0 1 10,10 v18 h-336 v-18 a10,10 0 0 1 10,-10 z" fill="#dbeafe" opacity="0.90"/>
+    <line x1="38" y1="427" x2="374" y2="427" stroke="#3b82f6" stroke-width="0.8" opacity="0.45"/>
+    <text x="52" y="417.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1e40af">ROLE=pacs-server (Primary)</text>
+    <rect x="299.2" y="404" width="64.8" height="18" rx="9" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+    <text x="331.6" y="416.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#1e40af" text-anchor="middle">pacs:pacs</text>
+    <text x="52" y="443" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">dcmqrscp (primary template)</text>
+    <text x="52" y="459.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">Optional +tls / +cf when TLS_ENABLED</text>
+    <text x="52" y="476" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">cap_drop ALL, no-new-privileges</text>
+  </g>
+  <g class="dg-card">
+    <rect x="386" y="399" width="336" height="97.5" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M396,399 h316 a10,10 0 0 1 10,10 v18 h-336 v-18 a10,10 0 0 1 10,-10 z" fill="#dbeafe" opacity="0.90"/>
+    <line x1="386" y1="427" x2="722" y2="427" stroke="#3b82f6" stroke-width="0.8" opacity="0.45"/>
+    <text x="400" y="417.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1e40af">ROLE=pacs-server (Secondary)</text>
+    <rect x="647.2" y="404" width="64.8" height="18" rx="9" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+    <text x="679.6" y="416.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#1e40af" text-anchor="middle">pacs:pacs</text>
+    <text x="400" y="443" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">dcmqrscp (secondary template)</text>
+    <text x="400" y="459.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">GENERATE_TEST_DATA=false</text>
+    <text x="400" y="476" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">cap_drop ALL, no-new-privileges</text>
+  </g>
+  <g class="dg-card">
+    <rect x="734" y="399" width="336" height="97.5" rx="10" fill="#f0fdfa" stroke="#14b8a6" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M744,399 h316 a10,10 0 0 1 10,10 v18 h-336 v-18 a10,10 0 0 1 10,-10 z" fill="#ccfbf1" opacity="0.90"/>
+    <line x1="734" y1="427" x2="1070" y2="427" stroke="#14b8a6" stroke-width="0.8" opacity="0.45"/>
+    <text x="748" y="417.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#115e59">ROLE=storescp</text>
+    <rect x="995.2" y="404" width="64.8" height="18" rx="9" fill="#ffffff" stroke="#14b8a6" stroke-width="1"/>
+    <text x="1027.6" y="416.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#115e59" text-anchor="middle">pacs:pacs</text>
+    <text x="748" y="443" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">storescp --sort-on-study-uid</text>
+    <text x="748" y="459.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">Writes /dicom/received/*.dcm</text>
+    <text x="748" y="476" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">cap_drop ALL, no-new-privileges</text>
+  </g>
+  <g class="dg-card">
+    <rect x="38" y="508.5" width="336" height="97.5" rx="10" fill="#f0fdfa" stroke="#14b8a6" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M48,508.5 h316 a10,10 0 0 1 10,10 v18 h-336 v-18 a10,10 0 0 1 10,-10 z" fill="#ccfbf1" opacity="0.90"/>
+    <line x1="38" y1="536.5" x2="374" y2="536.5" stroke="#14b8a6" stroke-width="0.8" opacity="0.45"/>
+    <text x="52" y="527" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#115e59">ROLE=worklist</text>
+    <rect x="299.2" y="513.5" width="64.8" height="18" rx="9" fill="#ffffff" stroke="#14b8a6" stroke-width="1"/>
+    <text x="331.6" y="526" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#115e59" text-anchor="middle">pacs:pacs</text>
+    <text x="52" y="552.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">generate-worklist.sh + lockfile</text>
+    <text x="52" y="569" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">wlmscpfs -dfp /dicom/worklist</text>
+    <text x="52" y="585.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">cap_drop ALL, no-new-privileges</text>
+  </g>
+  <g class="dg-card">
+    <rect x="386" y="508.5" width="336" height="97.5" rx="10" fill="#faf5ff" stroke="#a855f7" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M396,508.5 h316 a10,10 0 0 1 10,10 v18 h-336 v-18 a10,10 0 0 1 10,-10 z" fill="#f3e8ff" opacity="0.90"/>
+    <line x1="386" y1="536.5" x2="722" y2="536.5" stroke="#a855f7" stroke-width="0.8" opacity="0.45"/>
+    <text x="400" y="527" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#6b21a8">ROLE=test-client</text>
+    <rect x="643.2" y="513.5" width="68.8" height="18" rx="9" fill="#ffffff" stroke="#a855f7" stroke-width="1"/>
+    <text x="677.6" y="526" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#6b21a8" text-anchor="middle">user: root</text>
+    <text x="400" y="552.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">Generates ./data fixtures -&gt; ready flag</text>
+    <text x="400" y="569" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">exec sleep infinity for SCU tests</text>
+    <text x="400" y="585.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">No published ports; root for ./data</text>
+  </g>
+  <g class="dg-card">
+    <rect x="734" y="508.5" width="336" height="97.5" rx="10" fill="#f8fafc" stroke="#64748b" stroke-width="1.5" filter="url(#shadow)"/>
+    <path d="M744,508.5 h316 a10,10 0 0 1 10,10 v18 h-336 v-18 a10,10 0 0 1 10,-10 z" fill="#e2e8f0" opacity="0.90"/>
+    <line x1="734" y1="536.5" x2="1070" y2="536.5" stroke="#64748b" stroke-width="0.8" opacity="0.45"/>
+    <text x="748" y="527" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#334155">ROLE=custom</text>
+    <rect x="1003.2" y="513.5" width="56.8" height="18" rx="9" fill="#ffffff" stroke="#64748b" stroke-width="1"/>
+    <text x="1031.6" y="526" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#334155" text-anchor="middle">One-Off</text>
+    <text x="748" y="552.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">exec &quot;$@&quot; directly</text>
+    <text x="748" y="569" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">Used for dcmdump &amp; standalone checks</text>
+    <text x="748" y="585.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">e.g. tests/test-tls-runtime.sh</text>
+  </g>
+  <g class="dg-note">
+    <rect x="24" y="634" width="1060" height="36" rx="8" fill="#f8fafc" stroke="#64748b" stroke-width="1" stroke-dasharray="4,3"/>
+    <text x="38" y="652" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#475569">All four network-facing DICOM SCP services run unprivileged as pacs:pacs (10001) with all Linux capabilities dropped.</text>
+  </g>
+  <g class="dg-legend">
+    <rect x="24" y="684" width="1060" height="32" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="40" y1="700" x2="66" y2="700" stroke="#4f46e5" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+    <text x="74" y="703.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10.5" fill="#475569">Image Build / Entrypoint Dispatch Flow</text>
+    <rect x="308.3" y="694" width="22" height="12" rx="3" fill="#ecfdf5" stroke="#10b981" stroke-width="1.3" stroke-dasharray="4,2"/>
+    <text x="340.3" y="703.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10.5" fill="#475569">Non-Root Hardened Boundary (pacs:pacs 10001)</text>
+  </g>
+</svg>
