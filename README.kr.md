@@ -1,0 +1,168 @@
+# DCMTK PACS 테스트 환경
+
+**Status: active** | **최신 릴리스:** [v0.3.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.3.0) ([변경 이력](CHANGELOG.md))
+
+**언어:** [English](README.md) | **한국어**
+
+[![Test Isolation](https://github.com/kcenon/dcmtk-docker/actions/workflows/test-isolation.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/test-isolation.yml)
+[![Host tests](https://github.com/kcenon/dcmtk-docker/actions/workflows/host-tests.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/host-tests.yml)
+[![Documentation Audit](https://github.com/kcenon/dcmtk-docker/actions/workflows/doc-audit.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/doc-audit.yml)
+
+## 개요
+
+DCMTK 기반의 Docker PACS 통합 테스트 환경입니다.
+`./pacs.sh up` 명령 하나로 두 개의 Query/Retrieve PACS 서버, C-STORE 수신기,
+Modality Worklist 서버, DCMTK CLI 도구를 갖춘 클라이언트 컨테이너를 단일
+Docker 네트워크에 기동합니다.
+
+## 빠른 시작
+
+```bash
+# 1. 모든 서비스 시작 (필요 시 .env 자동 생성)
+./pacs.sh up
+
+# 2. 전체 테스트 스위트 실행
+./pacs.sh test
+
+# 3. 서비스 상태 확인
+./pacs.sh status
+```
+
+`./pacs.sh test`는 `tests/test-all.sh`를 통해 C-ECHO, C-STORE, C-FIND, C-MOVE, C-GET,
+Modality Worklist, 동적 피어, Transfer Syntax, 부하 스모크 스위트를 실행합니다.
+PixelData, 동적 C-MOVE 전달, TLS 스위트는 해당 설정이 활성화된 경우에만 실행됩니다.
+
+> **참고:** `.env` 파일은 선택 사항입니다. `docker-compose.yml`은
+> `${VAR:-default}` 보간을 사용하므로 `.env`가 없어도 기본값이 적용됩니다.
+> `env.default`는 `./pacs.sh up`이 사용자 정의용으로 복사하는 템플릿이며
+> Docker Compose가 직접 읽지 않습니다.
+
+## 요구사항
+
+- Docker Engine 20.10+ 및 Docker Compose V2
+- 호스트 포트 11112–11115 사용 가능 (`.env`에서 변경 가능)
+
+## 아키텍처
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/docker-network-topology-dark.svg">
+  <img src="docs/assets/diagrams/docker-network-topology.svg" alt="dcmtk-docker 5개 서비스 Docker 네트워크 및 스토리지 토폴로지">
+</picture>
+
+멀티 역할 이미지 디스패치, DIMSE C-MOVE 시퀀스, 오버레이 구조는 [아키텍처 문서](docs/ARCHITECTURE.kr.md) ([English](docs/ARCHITECTURE.md))를 참조하세요.
+
+## 서비스 구성
+
+| 서비스 | AE Title | 호스트 포트 | 역할 | 프로세스 |
+|--------|----------|-------------|------|----------|
+| pacs-server | `DCMTK_PACS` | 11112 | 기본 PACS (C-ECHO, C-STORE, C-FIND, C-MOVE, C-GET) | `dcmqrscp` |
+| pacs-server-2 | `DCMTK_PAC2` | 11113 | 다중 PACS 테스트용 보조 PACS | `dcmqrscp` |
+| storescp-receiver | `STORE_SCP` | 11114 | C-MOVE 목적지 / 독립 수신기 | `storescp` |
+| mwl-server | `DCMTK_WLM` | 11115 | Modality Worklist SCP (`findscu -W`) | `wlmscpfs` |
+| test-client | `TEST_SCU` | — | 대화형 SCU 도구 컨테이너 | `sleep infinity` |
+
+5개 서비스는 모두 동일한 [`Dockerfile`](Dockerfile)(`debian:trixie-slim` + Debian DCMTK 3.6.9)로 빌드됩니다.
+베이스 다이제스트는 고정되어 있으며 Debian 3.6.9 보안 개정이 적용됩니다
+([빌드 정책](docs/09_configuration.md#image-and-package-version-policy) 참조).
+PACS 실행 파일은 동시 C-STORE 파일명 충돌을 막는 [원자적 파일명 예약 패치](patches/atomic-store-filenames.patch)를
+적용해 Debian 소스에서 다시 빌드하며, SCU 및 코덱 도구는 패키지 바이너리를 사용합니다.
+실행할 서비스는 `ROLE` 환경 변수로 선택합니다.
+
+## 지원 기능
+
+DCMTK `dcmqrscp` 기반의 클래식 DIMSE 테스트 PACS이며, 기본적으로 비압축 전송 구문을
+사용하고 선택적 무손실 압축 Transfer Syntax를 지원합니다.
+
+| 기능 | 지원 | 비고 |
+|------|:----:|------|
+| C-ECHO (연결 검증) | ✅ | DICOM 기반 헬스체크로 사용 |
+| C-STORE (영상 저장) | ✅ | 실제 조회 가능한 `index.dat` 아카이브에 색인 |
+| C-FIND (조회) | ✅ | Patient Root / Study Root; STUDY/SERIES 레벨 검증 |
+| C-MOVE (전송 요청) | ✅ | 노드 간 전송; 목적지 AE가 HostTable에 등록되어 있어야 함 |
+| C-GET (직접 수신) | ✅ | `getscu`로 CT/MR/CR 스터디 수신 후 건수, UID, 메타데이터, PixelData 비교 |
+| 비압축 Transfer Syntax | ✅ | Implicit VR LE, Explicit VR LE, Explicit VR BE |
+| AE Title 접근 제어 | ✅ | 선택적 제한(화이트리스트) 프로필 제공 |
+| 비루트 컨테이너 | ✅ | 네트워크 노출 SCP 서비스는 비특권 `pacs` 사용자(`10001`)로 실행 (`test-client`만 `./data` 쓰기용 루트) |
+| 무손실 압축 Transfer Syntax | ✅ | `DICOM_TRANSFER_SYNTAX`로 JPEG Lossless, JPEG-LS Lossless, RLE 지원 (JPEG 2000 코덱 없음) |
+| DICOMweb (WADO-RS / QIDO-RS / STOW-RS) | ❌ | DCMTK 미지원 기능 |
+| Modality Worklist (MWL) | ✅ | `wlmscpfs`(`mwl-server`)로 제공 (`findscu -W`로 조회) |
+| MPPS / Storage Commitment | ❌ | DCMTK에 해당 SCP 없음 — Orthanc / dcm4chee 사용 |
+| TLS 보안 전송 | ✅ | TLS 오버레이는 OpenSSL 링크 DCMTK 3.6.9로 기본 PACS 수신 TLS 제공 (송신 C-MOVE, `movescu`, `wlmscpfs`는 평문) |
+
+DICOMweb, MPPS, Storage Commitment 워크플로는 [Orthanc](https://www.orthanc-server.com/) 또는
+[dcm4chee-arc-light](https://github.com/dcm4che/dcm4chee-arc-light)를 사용하세요.
+
+## CLI 래퍼 (`pacs.sh`)
+
+통합 CLI 스크립트로 주요 작업을 실행합니다:
+
+| 명령 | 동작 |
+|------|------|
+| `./pacs.sh up` | `.env` 자동 설정, 이미지 빌드 및 서비스 기동, 헬스 대기 |
+| `./pacs.sh down` | 모든 서비스 중지 |
+| `./pacs.sh status` | 서비스 상태, 포트, AE Title 출력 |
+| `./pacs.sh test [suite]` | 테스트 실행 (`all`, `echo`, `store`, `find`, `move`, `get`, `pixeldata`, `transfer-syntax`, `load-smoke`, `concurrent-store`, `worklist`, `adhoc-peers`) |
+| `./pacs.sh add-peer <name> <ae> <host> <port>` | 동적 C-MOVE 목적지 등록 및 PACS 재시작 |
+| `./pacs.sh logs [service]` | 로그 실시간 조회 |
+| `./pacs.sh shell` | `test-client` 컨테이너 bash 셸 실행 |
+| `./pacs.sh reset` | 볼륨 초기화 후 새로 시작 |
+| `./pacs.sh clean` | 모든 컨테이너, 이미지, 볼륨 제거 |
+| `./pacs.sh clean-data [--dry-run]` | 호스트 생성 DICOM 데이터 삭제 (`data/dicom-templates` 보존) |
+| `./pacs.sh echo [host] [port] [called-ae] [calling-ae]` | 빠른 C-ECHO 연결 확인 |
+| `./pacs.sh version` | `dcmtk-docker` 버전 출력 |
+| `./pacs.sh help` | 사용법 및 예제 출력 |
+
+> `restricted-mode` 스위트는 `pacs.sh test`가 아니라 Compose 오버레이로 실행합니다.
+> [제한 AE 화이트리스트 프로필](docs/10_security.md#restricted-ae-whitelist-profile-opt-in)을 참조하세요.
+
+## 설정
+
+`env.default`를 `.env`로 복사해 호스트 포트, AE Title, 자원 제한, 동적 C-MOVE 피어를 변경할 수 있습니다.
+모든 환경 변수 기본값과 `dcmqrscp` 템플릿 설명은 [docs/09_configuration.md](docs/09_configuration.md)에 있습니다.
+
+## 보안
+
+기본 구성은 격리된 테스트 네트워크 전용이며 **운영 환경에 적합하지 않습니다**:
+
+- 양쪽 PACS 서버는 모든 Calling AE Title(`ANY` Peers) 연결을 허용합니다.
+- `PACS_BIND_ADDR`를 지정하지 않으면 게시 포트가 모든 호스트 인터페이스(`0.0.0.0`)에 바인딩됩니다.
+- 제한 프로필(`docker-compose.restricted.yml`)은 두 PACS 서버에만 AE 화이트리스트를 적용하며,
+  `storescp-receiver`와 `mwl-server`는 모든 모드에서 호출자를 제한하지 않습니다.
+
+자세한 내용은 [docs/10_security.md](docs/10_security.md)를 참조하세요.
+
+## 문서
+
+| 문서 | 내용 |
+|------|------|
+| [문서 등록부](docs/README.md) | 모든 활성 문서 SSOT 색인 (`DCM-*`) |
+| [아키텍처](docs/ARCHITECTURE.kr.md) | 멀티 역할 이미지, 5-서비스 토폴로지, DIMSE 흐름, 오버레이 ([English](docs/ARCHITECTURE.md)) |
+| [사용 가이드](docs/05_usage_guide.md) | 설치, CLI 레퍼런스, DICOM 작업 예제, 문제 해결 |
+| [DICOM 작업](docs/07_dicom_operations.md) | 시작/중지, C-ECHO/STORE/FIND/MOVE 예제, 외부 앱 연동 |
+| [테스트 스위트](docs/08_test_suite.md) | 테스트 스위트, Transfer Syntax, 부하 스모크, 픽스처, PixelData |
+| [설정 레퍼런스](docs/09_configuration.md) | 환경 변수 기본값 및 `dcmqrscp` 템플릿 |
+| [보안 가이드](docs/10_security.md) | `ANY` 피어, 화이트리스트, 컨테이너 강화, 바인드 주소, 제한 프로필 |
+| [문제 해결](docs/11_troubleshooting.md) | 연결 거부, C-MOVE 목적지, Transfer Syntax, 데이터 누락 |
+| [개발 및 구조](docs/12_development.md) | 저장소 구조, 재빌드, `custom` 역할, DICOM 파일 검사 |
+| [dcmqridx 동작](docs/06_dcmqridx_behavior.md) | 테스트 데이터 색인 시점 및 `.indexed` 마커 |
+| [README 정책](docs/contributing/README_POLICY.md) | `scripts/readme_lint.py` 검사 규칙 |
+| [에코시스템 통합](docs/ECOSYSTEM.md) | 14개 저장소 kcenon 에코시스템 내 역할 및 연동 시스템 |
+
+초기 `0.1.0` 설계 문서 아카이브: [DCMTK 및 DICOM 조사](docs/archive/01_research_dcmtk_dicom.md),
+[Docker 접근 방식](docs/archive/02_research_docker_approaches.md),
+[초기 아키텍처 설계](docs/archive/03_architecture_design.md),
+[초기 작업 계획](docs/archive/04_work_plan.md).
+
+## 에코시스템 통합
+
+`dcmtk-docker`는 kcenon 에코시스템에서 [pacs_system](https://github.com/kcenon/pacs_system), [pacs_bridge](https://github.com/kcenon/pacs_bridge), [dicom_viewer](https://github.com/kcenon/dicom_viewer)의 독립 DICOM PACS 통합 테스트 피어 역할을 합니다.
+자세한 내용은 [docs/ECOSYSTEM.md](docs/ECOSYSTEM.md)와 [kcenon Ecosystem Overview](https://github.com/kcenon/common_system/blob/main/docs/ECOSYSTEM_OVERVIEW.md)를 참조하세요.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/ecosystem-self-dark.svg">
+  <img src="docs/assets/diagrams/ecosystem-self.svg" alt="kcenon 14개 저장소 에코시스템 토폴로지 내 dcmtk-docker 위치">
+</picture>
+
+## 라이선스
+
+MIT 라이선스에 따라 배포됩니다. 전문은 [LICENSE](LICENSE) 파일을 참조하세요.

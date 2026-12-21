@@ -2,6 +2,14 @@
 
 **Status: active** | **Latest release:** [v0.3.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.3.0) ([changelog](CHANGELOG.md))
 
+**Language:** **English** | [한국어](README.kr.md)
+
+[![Test Isolation](https://github.com/kcenon/dcmtk-docker/actions/workflows/test-isolation.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/test-isolation.yml)
+[![Host tests](https://github.com/kcenon/dcmtk-docker/actions/workflows/host-tests.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/host-tests.yml)
+[![Documentation Audit](https://github.com/kcenon/dcmtk-docker/actions/workflows/doc-audit.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/doc-audit.yml)
+
+## Overview
+
 A Docker-based PACS integration test environment using DCMTK.
 `./pacs.sh up` starts two query/retrieve PACS servers, a C-STORE receiver, a
 Modality Worklist server, and a client container with the DCMTK command-line
@@ -39,27 +47,12 @@ are enabled.
 
 ## Architecture
 
-```
-Host Machine
-┌──────────────────────────────────────────────────────────┐
-│ Docker Network: dicom-net                                │
-│                                                          │
-│  ┌──────────────┐  ┌──────────────┐  ┌───────────────┐   │
-│  │ pacs-server  │  │ pacs-server-2│  │ storescp-     │   │
-│  │ (dcmqrscp)   │  │ (dcmqrscp)   │  │ receiver      │   │
-│  │ AE:DCMTK_PACS│  │ AE:DCMTK_PAC2│  │ AE:STORE_SCP  │   │
-│  │ :11112       │  │ :11112       │  │ :11112        │   │
-│  └──────┬───────┘  └──────────────┘  └───────────────┘   │
-│         │ C-ECHO/STORE/FIND/MOVE/GET                     │
-│  ┌──────┴───────┐                    ┌───────────────┐   │
-│  │ test-client  │  C-FIND (MWL)      │ mwl-server    │   │
-│  │ (SCU tools)  ├───────────────────>│ (wlmscpfs)    │   │
-│  │ AE:TEST_SCU  │                    │ AE:DCMTK_WLM  │   │
-│  └──────────────┘                    │ :11112        │   │
-│                                      └───────────────┘   │
-└──────────────────────────────────────────────────────────┘
-  Host ports:  :11112  :11113  :11114  :11115
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/docker-network-topology-dark.svg">
+  <img src="docs/assets/diagrams/docker-network-topology.svg" alt="dcmtk-docker 5-service Docker network and storage topology">
+</picture>
+
+See [Architecture Documentation](docs/ARCHITECTURE.md) ([한국어](docs/ARCHITECTURE.kr.md)) for the multi-role image dispatch, DIMSE C-MOVE sequence, and overlay internals.
 
 ## Services
 
@@ -157,6 +150,8 @@ hardening, the bind address, and the restricted profile.
 
 | Page | Contents |
 |------|----------|
+| [Documentation index](docs/README.md) | SSOT registry of all active documents (`DCM-*`) |
+| [Architecture](docs/ARCHITECTURE.md) | Multi-role image, 5-service topology, DIMSE flows, overlays ([한국어](docs/ARCHITECTURE.kr.md)) |
 | [Usage guide](docs/05_usage_guide.md) | Setup, CLI reference, operation examples, and troubleshooting |
 | [DICOM operations](docs/07_dicom_operations.md) | Start and stop; C-ECHO, C-STORE, C-FIND, and C-MOVE examples; external applications |
 | [Test suite and test data](docs/08_test_suite.md) | Suites, transfer syntaxes, load smoke, fixtures, synthetic PixelData |
@@ -165,19 +160,23 @@ hardening, the bind address, and the restricted profile.
 | [Troubleshooting](docs/11_troubleshooting.md) | Rejected associations, C-MOVE destinations, transfer syntaxes, missing data |
 | [Project structure and development](docs/12_development.md) | Repository layout, rebuilds, the `custom` role, inspecting DICOM files |
 | [dcmqridx behavior](docs/06_dcmqridx_behavior.md) | When the PACS indexes its test data |
-| [README policy](docs/contributing/README_POLICY.md) | Rules that `scripts/readme_lint.py` enforces for this file |
+| [README policy](docs/contributing/README_POLICY.md) | Rules that `scripts/readme_lint.py` enforces for READMEs |
 | [Ecosystem integration](docs/ECOSYSTEM.md) | Role in the 14-repository kcenon ecosystem and peer repositories |
 
-Earlier design documents: [DCMTK and DICOM research](docs/01_research_dcmtk_dicom.md),
-[Docker approaches](docs/02_research_docker_approaches.md),
-[architecture design](docs/03_architecture_design.md), and
-[work plan](docs/04_work_plan.md). Where they differ, this README and the
-pages above apply.
+Archived early `0.1.0` design documents: [DCMTK and DICOM research](docs/archive/01_research_dcmtk_dicom.md),
+[Docker approaches](docs/archive/02_research_docker_approaches.md),
+[architecture design](docs/archive/03_architecture_design.md), and
+[work plan](docs/archive/04_work_plan.md). Where they differ, this README, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the active pages above apply.
 
 ## Ecosystem Integration
 
 `dcmtk-docker` serves as the standalone DICOM PACS integration test peer for [pacs_system](https://github.com/kcenon/pacs_system), [pacs_bridge](https://github.com/kcenon/pacs_bridge), and [dicom_viewer](https://github.com/kcenon/dicom_viewer) in the kcenon ecosystem.
 See [docs/ECOSYSTEM.md](docs/ECOSYSTEM.md) and [kcenon Ecosystem Overview](https://github.com/kcenon/common_system/blob/main/docs/ECOSYSTEM_OVERVIEW.md) for details.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/ecosystem-self-dark.svg">
+  <img src="docs/assets/diagrams/ecosystem-self.svg" alt="kcenon 14-repository ecosystem topology highlighting dcmtk-docker">
+</picture>
 
 ## License
 

@@ -1,3 +1,13 @@
+---
+doc_id: "DCM-GUID-003"
+doc_title: "DICOM Operations"
+doc_version: "1.0.0"
+doc_date: "2026-12-21"
+doc_status: "Released"
+project: "dcmtk-docker"
+category: "GUID"
+---
+
 # DICOM Operations
 
 Part of the dcmtk-docker documentation; start from the [README](../README.md).

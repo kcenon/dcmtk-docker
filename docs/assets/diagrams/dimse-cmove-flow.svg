@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1113.3 648" width="1113.3" height="648" role="img" aria-label="DIMSE C-MOVE sequence flow from SCU test-client to pacs-server and C-STORE sub-operation to storescp-receiver or pacs-server-2">
+  <title>DIMSE C-MOVE Retrieval and C-STORE Sub-Operation Flow</title>
+  <defs>
+    <filter id="shadow" x="-4%" y="-4%" width="108%" height="114%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.07"/>
+    </filter>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#4f46e5"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0d9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#d97706"/>
+    </marker>
+    <marker id="arrow-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#9333ea"/>
+    </marker>
+    <marker id="arrow-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#e11d48"/>
+    </marker>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect width="1113.3" height="648" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="24" y="34" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="700" fill="#0f172a">DIMSE C-MOVE Retrieval and C-STORE Sub-Operation Flow</text>
+  <text x="24" y="54" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" fill="#64748b">Two-association retrieval: SCU requests C-MOVE on pacs-server; PACS opens C-STORE to HostTable peer</text>
+  <g class="dg-pill">
+    <rect x="966.3" y="20" width="123" height="20" rx="10" fill="#ffffff" stroke="#10b981" stroke-width="1"/>
+    <text x="1027.8" y="33.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#065f46" text-anchor="middle">Volume Verification</text>
+  </g>
+  <g class="dg-pill">
+    <rect x="800" y="20" width="158.3" height="20" rx="10" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
+    <text x="879.1" y="33.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#1e40af" text-anchor="middle">HostTable + EXTRA_PEERS</text>
+  </g>
+  <g class="dg-pill">
+    <rect x="695.9" y="20" width="96.1" height="20" rx="10" fill="#ffffff" stroke="#6366f1" stroke-width="1"/>
+    <text x="743.9" y="33.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#3730a3" text-anchor="middle">PS3.7 DIMSE-C</text>
+  </g>
+  <line x1="24" y1="66" x2="1089.3" y2="66" stroke="#e2e8f0" stroke-width="1"/>
+  <line x1="138.1" y1="126" x2="138.1" y2="582" stroke="#a855f7" stroke-width="1.6" stroke-dasharray="6,4" opacity="0.55"/>
+  <g class="dg-card">
+    <rect x="28" y="84" width="220.2" height="40" rx="20" fill="#faf5ff" stroke="#a855f7" stroke-width="1.8" filter="url(#shadow)"/>
+    <text x="138.1" y="108.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#6b21a8" text-anchor="middle">SCU (test-client / TEST_SCU)</text>
+  </g>
+  <line x1="489.7" y1="126" x2="489.7" y2="582" stroke="#3b82f6" stroke-width="1.6" stroke-dasharray="6,4" opacity="0.55"/>
+  <g class="dg-card">
+    <rect x="389.2" y="84" width="201.0" height="40" rx="20" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.8" filter="url(#shadow)"/>
+    <text x="489.7" y="108.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1e40af" text-anchor="middle">pacs-server (DCMTK_PACS)</text>
+  </g>
+  <line x1="961.3" y1="126" x2="961.3" y2="582" stroke="#14b8a6" stroke-width="1.6" stroke-dasharray="6,4" opacity="0.55"/>
+  <g class="dg-card">
+    <rect x="837.3" y="84" width="248" height="40" rx="20" fill="#f0fdfa" stroke="#14b8a6" stroke-width="1.8" filter="url(#shadow)"/>
+    <text x="961.3" y="108.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#115e59" text-anchor="middle">storescp-receiver / pacs-server-2</text>
+  </g>
+  <path d="M 138.1 160 L 487.7 160" fill="none" stroke="#9333ea" stroke-width="1.6" marker-end="url(#arrow-purple)"/>
+  <g class="dg-edge-label">
+    <rect x="148.1" y="136" width="331.6" height="18" rx="4" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="313.9" y="148.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#9333ea" text-anchor="middle">1. A-ASSOCIATE-RQ (Calling: TEST_SCU, Called: DCMTK_PACS)</text>
+  </g>
+  <path d="M 489.7 214 L 140.1 214" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrow-blue)"/>
+  <g class="dg-edge-label">
+    <rect x="165.7" y="190" width="296.4" height="18" rx="4" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="313.9" y="202.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#2563eb" text-anchor="middle">2. A-ASSOCIATE-AC (Accepted, presentation contexts)</text>
+  </g>
+  <path d="M 138.1 268 L 487.7 268" fill="none" stroke="#4f46e5" stroke-width="1.6" marker-end="url(#arrow-indigo)"/>
+  <g class="dg-edge-label">
+    <rect x="148.9" y="244" width="330" height="18" rx="4" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="313.9" y="256.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#4f46e5" text-anchor="middle">3. C-MOVE-RQ (MoveDestination: STORE_SCP or DCMTK_PAC2)</text>
+  </g>
+  <g class="dg-card">
+    <rect x="320.4" y="304" width="338.6" height="36" rx="10" fill="#f8fafc" stroke="#64748b" stroke-width="1.5" filter="url(#shadow)"/>
+    <text x="489.7" y="326.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="700" fill="#334155" text-anchor="middle">4. Resolve HostTable / EXTRA_PEERS + query index.dat</text>
+  </g>
+  <path d="M 489.7 376 L 959.3 376" fill="none" stroke="#d97706" stroke-width="1.6" marker-end="url(#arrow-amber)"/>
+  <g class="dg-edge-label">
+    <rect x="499.7" y="352" width="451.6" height="18" rx="4" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="725.5" y="364.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#d97706" text-anchor="middle">5. New Association: C-STORE-RQ (cleartext sub-op, DICOM_MOVE_TRANSFER_SYNTAX)</text>
+  </g>
+  <path d="M 961.3 430 L 491.7 430" fill="none" stroke="#0d9488" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrow-teal)"/>
+  <g class="dg-edge-label">
+    <rect x="527.3" y="406" width="396.4" height="18" rx="4" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="725.5" y="418.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#0d9488" text-anchor="middle">6. C-STORE-RSP (0x0000 Success) -&gt; saved to received-data / pacs2-data</text>
+  </g>
+  <path d="M 489.7 484 L 140.1 484" fill="none" stroke="#059669" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrow-emerald)"/>
+  <g class="dg-edge-label">
+    <rect x="156.9" y="460" width="314" height="18" rx="4" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="313.9" y="472.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#059669" text-anchor="middle">7. C-MOVE-RSP (Pending sub-ops -&gt; Final 0x0000 Success)</text>
+  </g>
+  <path d="M 138.1 538 L 959.3 538" fill="none" stroke="#059669" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrow-emerald)"/>
+  <g class="dg-edge-label">
+    <rect x="362.3" y="514" width="374.8" height="18" rx="4" fill="#ffffff" fill-opacity="0.95" stroke="#cbd5e1" stroke-width="0.9"/>
+    <text x="549.7" y="526.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#059669" text-anchor="middle">8. Verify SOP UIDs, metadata, and PixelData via shared volume / query</text>
+  </g>
+  <g class="dg-legend">
+    <rect x="24" y="600" width="1065.3" height="32" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="40" y1="616" x2="66" y2="616" stroke="#4f46e5" stroke-width="1.8" marker-end="url(#arrow-indigo)"/>
+    <text x="74" y="619.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10.5" fill="#475569">DIMSE Request / C-STORE Sub-Operation</text>
+    <line x1="317.2" y1="616" x2="343.2" y2="616" stroke="#059669" stroke-width="1.8" stroke-dasharray="5,3" marker-end="url(#arrow-emerald)"/>
+    <text x="351.2" y="619.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10.5" fill="#475569">DIMSE Response / Post-Transfer Verification</text>
+  </g>
+</svg>

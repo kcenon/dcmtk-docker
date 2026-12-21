@@ -309,6 +309,26 @@ Zero memory leaks; zero data races; RAII Grade: A.
         (self.root / "VERSION").unlink()
         self.assertFalse(self.check().findings)
 
+    def test_korean_readme_with_badges_and_picture_svg_passes(self):
+        self.write("docs/assets/diagrams/sample.svg", "<svg/>\n")
+        self.write("docs/assets/diagrams/sample-dark.svg", "<svg/>\n")
+        badge_img = WORKFLOW + "ci.yml/badge.svg"
+        badge_url = WORKFLOW + "ci.yml"
+        kr = (
+            "# DCMTK PACS 테스트 환경\n\n"
+            f"**Status: active** | **최신 릴리스:** [v0.2.0]({RELEASE})\n\n"
+            "**언어:** [English](README.md) | **한국어**\n\n"
+            f"[![CI]({badge_img})]({badge_url})\n\n"
+            "## 개요\n\n"
+            "DCMTK 기반 테스트 환경입니다.\n\n"
+            "<picture>\n"
+            '  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/sample-dark.svg">\n'
+            '  <img src="docs/assets/diagrams/sample.svg" alt="네트워크 토폴로지">\n'
+            "</picture>\n"
+        )
+        report = lint.lint_text(kr, self.root / "README.kr.md", self.root)
+        self.assertFalse(report.findings, report.findings)
+
 
 if __name__ == "__main__":
     unittest.main()

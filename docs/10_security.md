@@ -1,3 +1,13 @@
+---
+doc_id: "DCM-SECU-001"
+doc_title: "Security Notes"
+doc_version: "1.0.0"
+doc_date: "2026-12-21"
+doc_status: "Released"
+project: "dcmtk-docker"
+category: "SECU"
+---
+
 # Security Notes
 
 Part of the dcmtk-docker documentation; start from the [README](../README.md).
