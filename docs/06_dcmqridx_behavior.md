@@ -1,3 +1,13 @@
+---
+doc_id: "DCM-GUID-002"
+doc_title: "dcmqridx Idempotency Behavior"
+doc_version: "1.0.0"
+doc_date: "2026-12-21"
+doc_status: "Released"
+project: "dcmtk-docker"
+category: "GUID"
+---
+
 # dcmqridx Idempotency Behavior
 
 > Investigation of `dcmqridx` index registration semantics on repeated invocations

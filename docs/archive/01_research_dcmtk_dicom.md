@@ -1,3 +1,15 @@
+---
+doc_id: "DCM-GUID-901"
+doc_title: "DCMTK & DICOM Protocol Research (Archived 0.1.0)"
+doc_version: "0.1.0"
+doc_date: "2026-05-30"
+doc_status: "Deprecated"
+project: "dcmtk-docker"
+category: "GUID"
+---
+
+> **Deprecated / Archived**: This early 0.1.0 research baseline is preserved for historical reference. The active implementation (`v0.3.0`) on `debian:trixie-slim`, DCMTK `3.6.9`, and the 5-service architecture superseded it; see [ARCHITECTURE.md](../ARCHITECTURE.md), [ARCHITECTURE.kr.md](../ARCHITECTURE.kr.md), and [README.md](../../README.md).
+
 # DCMTK & DICOM Protocol Research
 
 > Comprehensive research document for building a Docker-based PACS test environment using DCMTK.

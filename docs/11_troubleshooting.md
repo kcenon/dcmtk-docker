@@ -1,3 +1,13 @@
+---
+doc_id: "DCM-GUID-005"
+doc_title: "Troubleshooting"
+doc_version: "1.0.0"
+doc_date: "2026-12-21"
+doc_status: "Released"
+project: "dcmtk-docker"
+category: "GUID"
+---
+
 # Troubleshooting
 
 Part of the dcmtk-docker documentation; start from the [README](../README.md).
