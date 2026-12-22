@@ -1,10 +1,6 @@
 name: Documentation Audit
 
-# README evidence policy (issue #100): run the README lint and its behavior
-# tests when a pull request can change the README or what the lint reads
-# (VERSION for the release link, workflow files for badges). The lint is
-# standard-library Python and never uses the network. See
-# docs/contributing/README_POLICY.md.
+# README evidence policy (issue #100) plus centralized diagram & full doc-audit checks.
 
 on:
   pull_request:
@@ -12,27 +8,21 @@ on:
     paths:
       - 'README.md'
       - 'README.kr.md'
+      - 'AGENTS.md'
       - 'CLAUDE.md'
       - 'VERSION'
       - 'docs/**'
       - 'scripts/readme_lint.py'
       - 'scripts/tests/**'
       - '.github/workflows/**'
+  workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
-  readme-lint:
-    name: README lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Test README lint
-        run: python3 -m unittest discover -s scripts/tests -p 'test_readme_lint.py'
-
-      - name: Lint READMEs
-        run: python3 scripts/readme_lint.py README.md README.kr.md
+  audit:
+    uses: kcenon/common_system/.github/workflows/reusable-doc-audit.yml@main
+    with:
+      readme-files: 'README.md README.kr.md'
