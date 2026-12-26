@@ -23,7 +23,7 @@ has_server_material() {
         && [ -s "${SERVER_DIR}/ca-key.pem" ] \
         && [ -s "${SERVER_DIR}/server-cert.pem" ] \
         && [ -s "${SERVER_DIR}/server-key.pem" ] \
-        && openssl x509 -in "${SERVER_DIR}/server-cert.pem" -noout -ext subjectAltName 2>/dev/null | grep -q 'DNS:'
+        && grep -q 'DNS:' < <(openssl x509 -in "${SERVER_DIR}/server-cert.pem" -noout -ext subjectAltName 2>/dev/null)
 }
 
 has_client_material() {
