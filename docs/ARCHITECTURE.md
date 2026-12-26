@@ -1,8 +1,8 @@
 ---
 doc_id: "DCM-ARCH-001"
 doc_title: "Architecture Documentation - dcmtk-docker"
-doc_version: "0.3.0"
-doc_date: "2026-12-21"
+doc_version: "0.4.0"
+doc_date: "2026-12-27"
 doc_status: "Released"
 project: "dcmtk-docker"
 category: "ARCH"
@@ -10,10 +10,10 @@ category: "ARCH"
 
 # Architecture Documentation - dcmtk-docker
 
-> **SSOT**: This document is the single source of truth for **Architecture Documentation - dcmtk-docker** (`v0.3.0`).
+> **SSOT**: This document is the single source of truth for **Architecture Documentation - dcmtk-docker** (`v0.4.0`).
 
-> **Version:** 0.3.0
-> **Last Updated:** 2026-12-21
+> **Version:** 0.4.0
+> **Last Updated:** 2026-12-27
 > **Language:** **English** | [한국어](ARCHITECTURE.kr.md)
 
 ---
@@ -35,7 +35,7 @@ category: "ARCH"
 
 `dcmtk-docker` provides a containerized, deterministic DICOM network test environment built on `debian:trixie-slim` and DCMTK `3.6.9-*`. It runs five Docker Compose services connected on an isolated bridge network (`dicom-net`) to support DIMSE verification, storage, query/retrieve (C-MOVE and C-GET), Modality Worklist (MWL), lossless compressed transfer syntaxes, and opt-in TLS and AE-whitelist security profiles.
 
-| Component | Baseline (`v0.3.0`) | Source of Truth |
+| Component | Baseline (`v0.4.0`) | Source of Truth |
 |-----------|---------------------|-----------------|
 | Base Image | `debian:trixie-slim` (digest pinned) | [`Dockerfile`](../Dockerfile) |
 | DICOM Toolkit | DCMTK `3.6.9-*` (`apt`, security revisions accepted) | [`Dockerfile`](../Dockerfile), [`09_configuration.md`](09_configuration.md) |
@@ -60,14 +60,14 @@ All five Compose services are built from a single multi-stage [`Dockerfile`](../
 ### Multi-Stage Build Pipeline
 
 1. **`base` stage**: Starts from a digest-pinned `debian:trixie-slim` image, installs `dcmtk=${DCMTK_PACKAGE_VERSION}` (default `3.6.9-*`), `gettext-base` (`envsubst`), `netcat-openbsd` (`nc`), and `openssl`, and records the installed package revision in `/usr/share/doc/dcmtk/package-version.txt`. SCU and codec binaries (`echoscu`, `storescu`, `findscu`, `movescu`, `getscu`, `storescp`, `wlmscpfs`, `dcmcjpeg`, `dcmcjpls`, `dcmcrle`, `dcmdjpeg`, `dcmdjpls`, `dcmdrle`, `dcmconv`, `dcmdump`, `dump2dcm`, `dcmqridx`) remain the distribution binaries.
-2. **`pacs-source` and `pacs-build` stages**: Enable `deb-src`, fetch the exact matching Debian `dcmtk` source package and `libdcmtk-dev`, and invoke [`patches/build-pacs.sh`](../patches/build-pacs.sh). That script first runs [`patches/test-filename-reservation.cc`](../patches/test-filename-reservation.cc) against the unpatched distribution library to confirm the upstream race defect (`allocations=128 reserved=0`), applies [`patches/atomic-store-filenames.patch`](../patches/atomic-store-filenames.patch) (`open(..., O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)` in `dcmqrdb/libsrc/dcmqrdbi.cc`), compiles a static C++17 `dcmqrscp` binary with OpenSSL and built-in dictionary support, and passes `filename-reservation-test`.
+2. **`pacs-source` and `pacs-build` stages**: Enable `deb-src`, fetch the exact matching Debian `dcmtk` source package and `libdcmtk-dev`, and invoke [`patches/build-pacs.sh`](../patches/build-pacs.sh). That script first runs [`patches/test-filename-reservation.cc`](../patches/test-filename-reservation.cc) against the unpatched distribution library to confirm the upstream race defect (`allocations=128 reserved=0`), applies [`patches/atomic-store-filenames.patch`](../patches/atomic-store-filenames.patch) (`--fuzz=0`, per-PID re-seeding across `fork()`, `EINTR`/`EEXIST` retries, `open(..., O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0640)` in `dcmqrdb/libsrc/dcmqrdbi.cc`), compiles a static C++17 `dcmqrscp` binary with OpenSSL and built-in dictionary support, and passes `filename-reservation-test` (`first_unique=16 mode_ok=128 reserved=128`).
 3. **Final image**: Copies the patched `/usr/local/bin/dcmqrscp`, source copyright, and patch file, creates non-root `pacs:pacs` (uid/gid `10001`), copies `config/` and `scripts/`, grants `/dicom` and `/etc/dcmtk` ownership to `pacs:pacs`, and sets `USER pacs`.
 
 ### Entrypoint Dispatch (`scripts/entrypoint.sh`)
 
 | `ROLE` | Compose Service | Underlying Binary | Startup Behavior |
 |--------|-----------------|-------------------|------------------|
-| `pacs-server` | `pacs-server`, `pacs-server-2` | `/usr/local/bin/dcmqrscp` | Parses transfer syntax presets (`+xs`/`+xt`/`+xr`, `-xs`/`-xt`/`-xr`), renders `CONFIG_TEMPLATE` with `envsubst`, injects `EXTRA_PEERS`, optionally generates and indexes synthetic fixtures (`.indexed` guard), checks `--enable-tls` when `TLS_ENABLED=true`, and executes `dcmqrscp`. |
+| `pacs-server` | `pacs-server`, `pacs-server-2` | `/usr/local/bin/dcmqrscp` | Parses transfer syntax presets (`+xs`/`+xt`/`+xr`, `-xs`/`-xt`/`-xr`), renders `CONFIG_TEMPLATE` via allowlisted `envsubst` (`0600`), injects `EXTRA_PEERS`, seeds `${STORAGE_DIR}/${AE_TITLE}/seed` with a `sig=<sha256>` guard in `.indexed` (respecting 0-byte wipe markers), checks `--enable-tls` when `TLS_ENABLED=true`, and executes `dcmqrscp`. |
 | `storescp` | `storescp-receiver` | `storescp` | Parses incoming transfer syntax flags and runs `storescp --output-directory /dicom/received --sort-on-study-uid prefix --filename-extension .dcm`. |
 | `worklist` | `mwl-server` | `wlmscpfs` | Runs `scripts/generate-worklist.sh` (producing `.wl` files and mandatory `lockfile` under `/dicom/worklist/${WLM_AE_TITLE}/`) and starts `wlmscpfs -dfp /dicom/worklist --disable-file-reject`. |
 | `test-client` | `test-client` | `sleep infinity` | Clears stale readiness flag, runs `scripts/generate-test-data.sh` into host-mounted `./data`, creates `/tmp/dcmtk-test-client.ready`, and stays alive for `docker compose exec` test runs. |
@@ -124,7 +124,7 @@ Unlike C-GET (which returns instances over the requesting association), DICOM C-
 
 ### Container Hardening
 
-All four network-facing SCP services drop all Linux capabilities (`cap_drop: [ALL]`), forbid privilege escalation (`no-new-privileges:true`), bind unprivileged ports (`DICOM_PORT=11112 > 1024`) as `10001:10001` (`pacs`), and enforce `mem_limit` (`512m`) and `cpus` (`1.0`). `pacs-server-2`, `storescp-receiver`, and `mwl-server` also use `read_only: true` with a `/tmp` `tmpfs` mount. `test-client` (which exposes no host ports) keeps only `DAC_OVERRIDE`, `CHOWN`, and `FOWNER` for `./data` bind writes and preserves `HOST_UID`/`HOST_GID` ownership.
+All four network-facing SCP services drop all Linux capabilities (`cap_drop: [ALL]`), forbid privilege escalation (`no-new-privileges:true`), mount a `read_only: true` root filesystem with a `/tmp` `tmpfs`, bind unprivileged ports (`DICOM_PORT=11112 > 1024`) as `10001:10001` (`pacs`), and enforce `mem_limit` (`512m`) and `cpus` (`1.0`). `test-client` (which exposes no host ports) keeps only `DAC_OVERRIDE`, `CHOWN`, and `FOWNER` for `./data` bind writes and preserves `HOST_UID`/`HOST_GID` ownership.
 
 ### Opt-In Compose Overlays
 
@@ -133,18 +133,20 @@ All four network-facing SCP services drop all Linux capabilities (`cap_drop: [AL
 | [`docker-compose.tls.yml`](../docker-compose.tls.yml) | Authenticated incoming DICOM mTLS | Generates X.509 v3 test CA, server, and client PEMs (SAN/KU/EKU) via `scripts/gen-certs.sh`, isolating CA/server keys in `tls-certs` while mounting only `tls-client-certs` (`ca-cert.pem` + client keypair) into `test-client`; starts primary `pacs-server` with `+tls`, `+cf`, and `-rc` (fails fast if `--enable-tls` or `--require-peer-cert` is absent). Outgoing C-MOVE sub-associations, `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9. |
 | [`docker-compose.restricted.yml`](../docker-compose.restricted.yml) | Calling AE whitelist enforcement | Switches both PACS servers to `*-restricted.cfg.template` (`Peers = all_peers`), pins `container_name` so Docker DNS reverse-PTR matches HostTable hostnames, and switches PACS healthchecks to `nc -z`. `storescp-receiver` and `mwl-server` remain open in all modes. |
 
-While containers exist, [`pacs.sh`](../pacs.sh) inspects `com.docker.compose.project.config_files` labels (`use_stack_compose_files`) so `up`, `reset`, and `add-peer` preserve active overlays automatically.
+While containers exist, [`pacs.sh`](../pacs.sh) inspects `com.docker.compose.project.config_files` labels (`resolve_stack_compose_files` in `strict` mode for `up`, `reset`, and `add-peer`, and `soft` mode for `down` and `clean`) so active overlays stay intact without deadlocking teardown.
 
 ---
 
 ## Test Data and CI Verification
 
-- **Single Source of Truth**: [`scripts/fixture-manifest.sh`](../scripts/fixture-manifest.sh) defines `OID_ROOT`, patient demographics, study/series UIDs, and counts (CT 5, MR 6, CR 2 = 13 instances) for both synthetic DICOM files (`scripts/generate-test-data.sh`) and MWL `.wl` files (`scripts/generate-worklist.sh`).
+- **Single Source of Truth**: [`scripts/fixture-manifest.sh`](../scripts/fixture-manifest.sh) defines `OID_ROOT`, patient demographics, study/series UIDs, and counts (CT 5, MR 6, CR 2 = 13 instances) for both synthetic DICOM files (`scripts/generate-test-data.sh`, using `perl` `pack()` buffers) and MWL `.wl` files (`scripts/generate-worklist.sh`).
 - **Synthetic PixelData**: [`scripts/pixel-data-profile.sh`](../scripts/pixel-data-profile.sh) defines `conservative` (CT 128x128, MR 128x128, CR 224x224) and `realistic` (CT 512x512, MR 256x256, CR 1024x1024) profiles. The generator inspects only `ct/`, `mr/`, and `cr/` to reuse matching fixtures or rewrite automatically when settings change.
 - **CI Architecture**:
   - [`host-tests.yml`](../.github/workflows/host-tests.yml): Runs Python unit tests in `scripts/tests/` (`test_ci_runtime_changes.py`, `test_pacs_cli.py`, `test_pacs_compose_files.py`, `test_readme_lint.py`).
-  - [`doc-audit.yml`](../.github/workflows/doc-audit.yml): Validates `README.md` and `README.kr.md` against `docs/contributing/README_POLICY.md`.
-  - [`test-isolation.yml`](../.github/workflows/test-isolation.yml): Uses `scripts/ci_runtime_changes.py` to classify changed paths and run isolated Docker matrices (including custom internal port `12012`, concurrent storage recovery, PixelData, TLS, compressed syntaxes, restricted mode, and ad-hoc C-MOVE).
+  - [`static-analysis.yml`](../.github/workflows/static-analysis.yml): Runs `shellcheck`, `hadolint`, and SHA256-verified `actionlint`.
+  - [`doc-audit.yml`](../.github/workflows/doc-audit.yml): Validates `README.md` and `README.kr.md` against `docs/contributing/README_POLICY.md` and repository diagrams.
+  - [`test-isolation.yml`](../.github/workflows/test-isolation.yml): Builds a shared CI image once (gated by Trivy `CRITICAL,HIGH` CVE scan + SPDX SBOM) and uses `scripts/ci_runtime_changes.py` to classify changed paths and run 22 isolated Docker jobs (including non-default port `12012`, concurrent/aborted storage recovery, conservative + realistic PixelData with `PIXEL_RANGE_CHECK=true` and C-GET integrity, TLS, compressed syntaxes, negative/positive restricted mode, ad-hoc C-MOVE, `scripts/test-negative-verdicts.sh`, and live `pacs.sh` CLI checks).
+  - [`release-image.yml`](../.github/workflows/release-image.yml): On `v*` tags, gates on Trivy (`CRITICAL,HIGH`), generates SPDX SBOM (`release-sbom`), and publishes signed OCI images to GHCR.
 
 ---
 

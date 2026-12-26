@@ -154,12 +154,12 @@ Compose separates the files with `:`. The Windows `docker`, which Git Bash
 runs, uses `;` instead, so quote the value there:
 `COMPOSE_FILE='docker-compose.yml;docker-compose.tls.yml' ./pacs.sh up`.
 
-While containers of the stack exist, `up`, `reset` and `add-peer` use the
-compose files those containers were started with, also when the stack was
-started with `docker compose -f`, and ahead of `COMPOSE_FILE`. If the
-containers were started with different files, or one of the files is gone,
-the command stops without changing anything. To change overlays, run
-`./pacs.sh down` first.
+While containers of the stack exist, `up`, `reset` and `add-peer` require
+consistent compose files (`strict` lookup of `com.docker.compose.project.config_files`
+labels, ahead of `COMPOSE_FILE`) and stop if containers were started with
+different files or a missing overlay; run `./pacs.sh down` first to switch
+overlays. `./pacs.sh down` and `./pacs.sh clean` preserve matching overlays
+with a `soft` fallback so inconsistent labels never block teardown.
 
 ### Starting Services
 
@@ -209,8 +209,9 @@ docker compose logs --tail 50 pacs-server
 # Status table with health, ports, and AE titles
 ./pacs.sh status
 
-# Manual health check
-./pacs.sh echo localhost 11112
+# Manual health checks (defaults to PACS1_HOST_PORT from .env; 11115 maps to mwl-server)
+./pacs.sh echo
+./pacs.sh echo localhost 11115
 ```
 
 ### Restarting Services
