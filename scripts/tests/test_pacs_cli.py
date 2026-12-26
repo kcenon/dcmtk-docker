@@ -96,6 +96,139 @@ elif a and a[0] == 'inspect':
                 self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
                 self.assertEqual(env_file.read_text(), initial)
 
+    def _minimal_bin(self, with_echoscu=False):
+        bindir = self.path / ("bin-host" if with_echoscu else "bin-container")
+        bindir.mkdir(exist_ok=True)
+        shutil.copy(self.path / "docker", bindir / "docker")
+        for tool in ("awk", "basename", "bash", "cat", "chmod", "cp", "cut", "dirname", "env",
+                     "grep", "head", "id", "mkdir", "python3", "rm", "sed", "sleep", "tr", "wc"):
+            src = shutil.which(tool)
+            if src and not (bindir / tool).exists():
+                (bindir / tool).symlink_to(src)
+        if with_echoscu:
+            echo = bindir / "echoscu"
+            echo.write_text("#!/usr/bin/env python3\nimport json, os, sys\n"
+                            "with open(os.environ['DOCKER_CALLS'], 'a') as f:\n"
+                            "    f.write(json.dumps(['HOST_ECHOSCU'] + sys.argv[1:]) + '\\n')\n")
+            echo.chmod(0o755)
+        return str(bindir)
+
+    def test_test_waits_for_test_client_healthy_and_fails_when_unhealthy(self):
+        proc = subprocess.run(["bash", str(self.path / "pacs.sh"), "test", "echo"],
+                              env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
+        waited = [c[3] for c in calls if c[:3] == ["compose", "ps", "-q"]]
+        self.assertIn("test-client", waited)
+        unhealthy = self.path / "docker"
+        unhealthy.write_text("""#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+with open(os.environ['DOCKER_CALLS'], 'a') as f:
+    f.write(json.dumps(a) + '\\n')
+if a[:3] == ['compose', 'ps', '-q']:
+    print('container-' + a[3])
+elif a and a[0] == 'inspect':
+    if 'Health' in a[1]:
+        print('starting' if 'test-client' in a[-1] else 'healthy')
+    else:
+        print('running')
+""")
+        unhealthy.chmod(0o755)
+        (self.path / "calls.jsonl").unlink()
+        env = dict(self.env, PACS_TEST_WAIT_TIMEOUT="1")
+        fail = subprocess.run(["bash", str(self.path / "pacs.sh"), "test", "echo"],
+                              env=env, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(fail.returncode, 0)
+        calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
+        self.assertFalse(any(c[:2] == ["compose", "exec"] for c in calls))
+
+    def test_echo_resolves_default_port_and_all_four_scps(self):
+        (self.path / ".env").write_text("PACS1_HOST_PORT=12112\n")
+        env = dict(self.env, PATH=self._minimal_bin(with_echoscu=False))
+        cases = [
+            ([], "pacs-server", "11112", "DCMTK_PACS"),
+            (["localhost", "11113"], "pacs-server-2", "11112", "DCMTK_PAC2"),
+            (["127.0.0.1", "11114"], "storescp-receiver", "11112", "STORE_SCP"),
+            (["localhost", "11115"], "mwl-server", "11112", "DCMTK_WLM"),
+        ]
+        for args, host, port, ae in cases:
+            with self.subTest(args=args):
+                (self.path / "calls.jsonl").unlink(missing_ok=True)
+                proc = subprocess.run(["bash", str(self.path / "pacs.sh"), "echo", *args],
+                                      env=env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
+                exec_call = next(c for c in calls if c[:2] == ["compose", "exec"])
+                self.assertEqual(exec_call, [
+                    "compose", "exec", "-T", "test-client",
+                    "echoscu", "-aet", "TEST_SCU", "-aec", ae, host, port,
+                ])
+
+        host_env = dict(self.env, PATH=self._minimal_bin(with_echoscu=True))
+        (self.path / "calls.jsonl").unlink(missing_ok=True)
+        proc = subprocess.run(["bash", str(self.path / "pacs.sh"), "echo"],
+                              env=host_env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
+        self.assertIn(["HOST_ECHOSCU", "-aet", "TEST_SCU", "-aec", "DCMTK_PACS", "localhost", "12112"], calls)
+
+    def test_clean_data_dry_run_and_preserves_dicom_templates(self):
+        data = self.path / "data"
+        for sub in ("ct", "mr", "cr", "dicom-output", "received", "dicom-templates"):
+            (data / sub).mkdir(parents=True)
+            (data / sub / "sample.dcm").write_text("fixture")
+        dry = subprocess.run(["bash", str(self.path / "pacs.sh"), "clean-data", "--dry-run"],
+                             env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+        self.assertIn("[dry-run]", dry.stdout)
+        for sub in ("ct", "mr", "cr", "dicom-output", "received", "dicom-templates"):
+            self.assertTrue((data / sub / "sample.dcm").exists())
+
+        real = subprocess.run(["bash", str(self.path / "pacs.sh"), "clean-data"],
+                              env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(real.returncode, 0, real.stdout + real.stderr)
+        for sub in ("ct", "mr", "cr", "dicom-output", "received"):
+            self.assertFalse((data / sub).exists())
+        self.assertTrue((data / "dicom-templates" / "sample.dcm").exists())
+
+    def test_status_prints_all_services_ports_and_aes(self):
+        fake = self.path / "docker"
+        fake.write_text("""#!/usr/bin/env python3
+import os, sys
+a = sys.argv[1:]
+svcs = {
+    'container-pacs-server': ('DCMTK_PACS', '11112'),
+    'container-pacs-server-2': ('DCMTK_PAC2', '11113'),
+    'container-storescp-receiver': ('STORE_SCP', '11114'),
+    'container-mwl-server': ('DCMTK_WLM', '11115'),
+    'container-test-client': ('TEST_SCU', ''),
+}
+if a == ['compose', 'ps', '-q']:
+    print('\\n'.join(svcs))
+elif a[:3] == ['compose', 'ps', '-q']:
+    print('container-' + a[3])
+elif a and a[0] == 'inspect':
+    fmt, cid = a[1], a[-1]
+    ae, port = svcs[cid]
+    if 'Config.Env' in fmt:
+        print('AE_TITLE=' + ae)
+    elif 'NetworkSettings.Ports' in fmt:
+        print(port)
+    elif 'Health' in fmt:
+        print('healthy')
+    else:
+        print('running')
+""")
+        fake.chmod(0o755)
+        proc = subprocess.run(["bash", str(self.path / "pacs.sh"), "status"],
+                              env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        for token in ("SERVICE", "STATUS", "pacs-server", "pacs-server-2",
+                      "storescp-receiver", "mwl-server", "test-client",
+                      "DCMTK_PACS", "11112", "DCMTK_WLM", "11115", "healthy"):
+            self.assertIn(token, proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

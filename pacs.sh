@@ -73,19 +73,28 @@ service_container_id() {
 # profile (#136). Compose records the files, comma-separated, in a label on
 # each container; COMPOSE_PATH_SEPARATOR="," lets COMPOSE_FILE take that list
 # as it is. Without containers, Compose resolves the files itself.
-use_stack_compose_files() {
+resolve_stack_compose_files() {
+    local mode="${1:-strict}"
     local ids id files stack_files="" file
     local -a list
     ids=$(${DC} ps -a -q)
     for id in ${ids}; do
         files=$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project.config_files" }}' "${id}")
         if [ -z "${files}" ]; then
+            if [ "${mode}" = soft ]; then
+                warn "Cannot tell which compose files started container ${id}; continuing with default compose files"
+                return 0
+            fi
             err "Cannot tell which compose files started container ${id}; run ./pacs.sh down first"
             exit 1
         fi
         if [ -z "${stack_files}" ]; then
             stack_files="${files}"
         elif [ "${files}" != "${stack_files}" ]; then
+            if [ "${mode}" = soft ]; then
+                warn "Containers of this stack were started with different compose files; continuing with default compose files"
+                return 0
+            fi
             err "Containers of this stack were started with different compose files:"
             err "  ${stack_files}"
             err "  ${files}"
@@ -97,6 +106,10 @@ use_stack_compose_files() {
     IFS=, read -r -a list <<<"${stack_files}"
     for file in "${list[@]}"; do
         if [ ! -f "${file}" ]; then
+            if [ "${mode}" = soft ]; then
+                warn "Compose file of the existing stack not found: ${file}; continuing with default compose files"
+                return 0
+            fi
             err "Compose file of the existing stack not found: ${file}; run ./pacs.sh down first"
             exit 1
         fi
@@ -104,6 +117,14 @@ use_stack_compose_files() {
     export COMPOSE_PATH_SEPARATOR=,
     export COMPOSE_FILE="${stack_files}"
     info "Keeping the compose files of the existing stack: ${stack_files}"
+}
+
+use_stack_compose_files() {
+    resolve_stack_compose_files strict
+}
+
+use_stack_compose_files_soft() {
+    resolve_stack_compose_files soft
 }
 
 read_env_value() {
@@ -275,16 +296,19 @@ cmd_up() {
     info "Building and starting all services..."
     ${DC} up -d --build
 
-    if wait_for_services 90 "${SCP_SERVICES[@]}"; then
+    local timeout="${PACS_UP_TIMEOUT:-180}"
+    if wait_for_services "${timeout}" "${ALL_SERVICES[@]}"; then
         print_status_table
     else
-        warn "Some services may not be ready yet. Check with: ./pacs.sh status"
         print_status_table
+        err "One or more services failed to become healthy within ${timeout}s"
+        return 1
     fi
 }
 
 cmd_down() {
     info "Stopping all services..."
+    use_stack_compose_files_soft
     ${DC} down
     ok "All services stopped"
 }
@@ -378,10 +402,10 @@ cmd_test() {
         exit 1
     fi
 
-    # Defense in depth: ensure every SCP the tests rely on is healthy before
-    # invoking the test entry points (issue #20).
-    if ! wait_for_services 60 "${SCP_SERVICES[@]}"; then
-        err "Required SCP services are not healthy; aborting test run."
+    # Defense in depth: ensure every SCP and test-client fixture generation is
+    # healthy before invoking the test entry points (issue #20, #141).
+    if ! wait_for_services "${PACS_TEST_WAIT_TIMEOUT:-120}" "${ALL_SERVICES[@]}"; then
+        err "Required services are not healthy; aborting test run."
         exit 1
     fi
 
@@ -459,6 +483,7 @@ cmd_reset() {
 
 cmd_clean() {
     warn "Removing all containers, images, and volumes for this project"
+    use_stack_compose_files_soft
     ${DC} down -v --rmi local --remove-orphans
     ok "Cleaned up all Docker resources"
 }
@@ -519,25 +544,30 @@ cmd_clean_data() {
 
 cmd_echo() {
     local host="${1:-localhost}"
-    local port="${2:-11112}"
+    local port="${2:-}"
     local called_ae="${3:-}"
     local calling_ae="${4:-}"
-    local pacs1_ae pacs2_ae storescp_ae
-    local pacs1_host_port pacs2_host_port storescp_host_port internal_port
+    local pacs1_ae pacs2_ae storescp_ae wlm_ae
+    local pacs1_host_port pacs2_host_port storescp_host_port wlm_host_port internal_port
 
     pacs1_ae=$(read_env_value "PACS1_AE_TITLE" "DCMTK_PACS")
     pacs2_ae=$(read_env_value "PACS2_AE_TITLE" "DCMTK_PAC2")
     storescp_ae=$(read_env_value "STORESCP_AE_TITLE" "STORE_SCP")
+    wlm_ae=$(read_env_value "WLM_AE_TITLE" "DCMTK_WLM")
     pacs1_host_port=$(read_env_value "PACS1_HOST_PORT" "11112")
     pacs2_host_port=$(read_env_value "PACS2_HOST_PORT" "11113")
     storescp_host_port=$(read_env_value "STORESCP_HOST_PORT" "11114")
+    wlm_host_port=$(read_env_value "WLM_HOST_PORT" "11115")
     internal_port=$(read_env_value "DICOM_PORT" "11112")
+    [ -n "${port}" ] || port="${pacs1_host_port}"
 
     if [ -z "${called_ae}" ]; then
         if is_loopback_host "${host}" && [ "${port}" = "${pacs2_host_port}" ]; then
             called_ae="${pacs2_ae}"
         elif is_loopback_host "${host}" && [ "${port}" = "${storescp_host_port}" ]; then
             called_ae="${storescp_ae}"
+        elif is_loopback_host "${host}" && [ "${port}" = "${wlm_host_port}" ]; then
+            called_ae="${wlm_ae}"
         else
             called_ae="${pacs1_ae}"
         fi
@@ -576,6 +606,7 @@ cmd_echo() {
                 "${pacs1_host_port}") target_host="pacs-server"; target_port="${internal_port}" ;;
                 "${pacs2_host_port}") target_host="pacs-server-2"; target_port="${internal_port}" ;;
                 "${storescp_host_port}") target_host="storescp-receiver"; target_port="${internal_port}" ;;
+                "${wlm_host_port}") target_host="mwl-server"; target_port="${internal_port}" ;;
             esac
         fi
 
