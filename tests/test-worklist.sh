@@ -79,7 +79,7 @@ TEST_TOTAL=$((TEST_TOTAL + 1))
 CT_OUT=$(findscu -v -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
     -k "0010,0010" -k "0010,0020" \
     -k "0040,0100[0].0008,0060=${MANIFEST_CT_MODALITY}" 2>&1 | tr -d '\0' || true)
-if echo "${CT_OUT}" | grep -q "${MANIFEST_CT_PATIENT_ID}"; then
+if grep -q "${MANIFEST_CT_PATIENT_ID}" <<<"${CT_OUT}"; then
     print_pass "MWL: CT worklist item carries PatientID ${MANIFEST_CT_PATIENT_ID}"
     TEST_PASSED=$((TEST_PASSED + 1))
 else

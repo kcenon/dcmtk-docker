@@ -4,7 +4,7 @@
 # Pin the base manifest; accept Debian security revisions of DCMTK 3.6.9.
 # An exact revision can be supplied with --build-arg DCMTK_PACKAGE_VERSION=...
 # while that revision remains in the apt repositories. See docs/09_configuration.md.
-FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4 AS base
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS base
 ARG DCMTK_PACKAGE_VERSION=3.6.9-*
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -19,7 +19,9 @@ LABEL org.opencontainers.image.licenses="MIT"
 # Package revisions for supporting utilities follow Debian security updates;
 # only dcmtk is constrained to 3.6.9-* per docs/09_configuration.md.
 # hadolint ignore=DL3008
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends \
     "dcmtk=${DCMTK_PACKAGE_VERSION}" \
     gettext-base \
     netcat-openbsd \
@@ -85,7 +87,7 @@ ENV ROLE=pacs-server \
     TEST_DATA_DIR=/dicom/testdata \
     OID_ROOT=1.2.826.0.1.3680043.8.499
 
-# Drop to the non-root user for all roles
-USER pacs
+# Drop to the non-root user (numeric UID:GID for runtime portability)
+USER 10001:10001
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

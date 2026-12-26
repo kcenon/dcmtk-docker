@@ -109,7 +109,7 @@ MOVE_OUTPUT=$(movescu -v -aet "${MY_AE}" -aec "${PACS_AE}" -aem "${STORESCP_AE}"
     -k QueryRetrieveLevel=STUDY \
     -k StudyInstanceUID="${MANIFEST_NONEXISTENT_STUDY_UID}" 2>&1 || true)
 
-if echo "${MOVE_OUTPUT}" | grep -qi "error\|refused\|abort" 2>/dev/null; then
+if grep -qi "error\|refused\|abort" <<<"${MOVE_OUTPUT}" 2>/dev/null; then
     print_fail "C-MOVE: nonexistent study (unexpected error)"
     TEST_FAILED=$((TEST_FAILED + 1))
 else

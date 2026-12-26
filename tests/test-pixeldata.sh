@@ -60,10 +60,10 @@ assert_pixeldata_present() {
     }
 
     # dcmdump renders PixelData as: (7fe0,0010) OW (PixelData) ...
-    if echo "${dump}" | grep -q '(7fe0,0010)'; then
+    if grep -q '(7fe0,0010)' <<<"${dump}"; then
         # Confirm it is non-empty by checking the length token is > 0
         local len
-        len=$(echo "${dump}" | grep '(7fe0,0010)' | head -1 \
+        len=$(grep -m1 '(7fe0,0010)' <<<"${dump}" \
               | sed -nE 's/.*# *([0-9]+).*/\1/p')
         if [ -n "${len}" ] && [ "${len}" -gt 0 ]; then
             print_pass "PixelData: ${label} has non-empty (7FE0,0010) [${len} bytes]"
@@ -160,7 +160,7 @@ assert_file_valid() {
 
     local out exit_code=0
     out=$(dcmftest "${file}" 2>&1) || exit_code=$?
-    if [ "${exit_code}" -eq 0 ] && printf '%s\n' "${out}" | head -1 | grep -q '^yes:'; then
+    if [ "${exit_code}" -eq 0 ] && [[ "${out}" == yes:* ]]; then
         print_pass "PixelData: ${label} dcmftest valid"
         TEST_PASSED=$((TEST_PASSED + 1))
         return 0
