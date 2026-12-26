@@ -1,0 +1,17 @@
+# CI overlay: reuse the shared dcmtk-docker:ci image built once per workflow run.
+services:
+  pacs-server:
+    image: dcmtk-docker:ci
+    pull_policy: never
+  pacs-server-2:
+    image: dcmtk-docker:ci
+    pull_policy: never
+  storescp-receiver:
+    image: dcmtk-docker:ci
+    pull_policy: never
+  mwl-server:
+    image: dcmtk-docker:ci
+    pull_policy: never
+  test-client:
+    image: dcmtk-docker:ci
+    pull_policy: never

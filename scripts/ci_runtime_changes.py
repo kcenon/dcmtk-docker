@@ -9,8 +9,8 @@ import sys
 
 
 RUNTIME = ("tests/*", "scripts/*", "config/*", "patches/*", "Dockerfile",
-           ".dockerignore", "docker-compose*.yml", "pacs.sh", "env.default",
-           ".github/workflows/*")
+           ".dockerignore", ".gitattributes", "docker-compose*.yml", "pacs.sh",
+           "env.default", ".github/workflows/*", ".github/actions/*")
 
 
 def needs_runtime(paths):

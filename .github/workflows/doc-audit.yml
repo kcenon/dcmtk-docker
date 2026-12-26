@@ -23,6 +23,7 @@ permissions:
 
 jobs:
   audit:
-    uses: kcenon/common_system/.github/workflows/reusable-doc-audit.yml@main
+    uses: kcenon/common_system/.github/workflows/reusable-doc-audit.yml@ddd690782e53f5a30f47fb80aa7818c6630547cd # main
     with:
       readme-files: 'README.md README.kr.md'
+      common-system-ref: ddd690782e53f5a30f47fb80aa7818c6630547cd
