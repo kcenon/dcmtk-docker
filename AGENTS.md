@@ -3,7 +3,7 @@
 ## Overview
 
 Standalone Dockerized DCMTK PACS integration test environment for the 14-repository
-kcenon ecosystem (`Infra` tier, version `0.4.0`, MIT license). Built on
+kcenon ecosystem (`Infra` tier, version `0.4.1`, MIT license). Built on
 `debian:trixie-slim` with DCMTK `3.6.9-*` and a C++17 atomic filename reservation
 patch on `dcmqrscp`, providing a five-service DICOM network for deterministic
 DIMSE integration testing (C-ECHO, C-STORE, C-FIND, C-MOVE, C-GET, and Modality Worklist).
@@ -65,7 +65,7 @@ CI workflows: [Test Isolation](.github/workflows/test-isolation.yml), [Host test
 - **PixelData profile SSOT**: [`scripts/pixel-data-profile.sh`](scripts/pixel-data-profile.sh) defines `conservative` (CT 128x128, MR 128x128, CR 224x224) and `realistic` (CT 512x512, MR 256x256, CR 1024x1024) dimensions.
 - **Indexing guard**: `pacs-server` seeds `${STORAGE_DIR}/${AE_TITLE}/seed` inside `pacs-data` and stores a settings hash (`sig=<sha256>`) in `${STORAGE_DIR}/${AE_TITLE}/.indexed` ([`docs/06_dcmqridx_behavior.md`](docs/06_dcmqridx_behavior.md)); settings changes auto re-index, while 0-byte `.indexed` markers from `pacs.sh test store|all` or CI `wipe-pacs-storage` keep storage empty.
 - **Overlay preservation**: `resolve_stack_compose_files` in `pacs.sh` reads `com.docker.compose.project.config_files` labels in `strict` mode (`up`, `reset`, `add-peer`) and `soft` mode (`down`, `clean`) so active TLS/restricted overlays stay intact without deadlocking teardown.
-- **Version & README governance**: `VERSION` (`0.4.0`) is the version SSOT; `scripts/readme_lint.py` enforces `<= 300` lines, matching `v0.4.0` release link, valid workflow badges, and claim density `<= 1.0/100` on `README.md` and `README.kr.md`.
+- **Version & README governance**: `VERSION` (`0.4.1`) is the version SSOT; `scripts/readme_lint.py` enforces `<= 300` lines, matching `v0.4.1` release link, valid workflow badges, and claim density `<= 1.0/100` on `README.md` and `README.kr.md`.
 - **Docs governance**: Active docs under `docs/` carry YAML frontmatter (`DCM-*`) indexed in [`docs/README.md`](docs/README.md); declarative light/dark SVGs live in `docs/assets/diagrams/` and are embedded via `<picture>`; historical 0.1.0 docs live in `docs/archive/`.
 
 ## Ecosystem Position
