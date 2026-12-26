@@ -2,10 +2,9 @@
 set -euo pipefail
 
 # Modality Worklist (MWL) Test
-# Queries the wlmscpfs MWL SCP with `findscu -W` (Modality Worklist Information
-# Model) and verifies the scheduled procedure steps built from the fixture
-# manifest. Nested Scheduled Procedure Step attributes are matched with the
-# DCMTK sequence-key syntax, e.g. -k "0040,0100[0].0008,0060=CT".
+# Queries the wlmscpfs MWL SCP with `findscu -v -W` (Modality Worklist
+# Information Model) and verifies exact counts, patient identities, and clean
+# zero-match queries (#141).
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/test-helpers.sh"
@@ -16,32 +15,27 @@ WLM_PORT="${WLM_PORT:-11112}"
 WLM_AE="${WLM_AE_TITLE:-DCMTK_WLM}"
 MY_AE="${AE_TITLE:-TEST_SCU}"
 
-# ── MWL response counting ─────────────────────────────
-# Each matched worklist item is one pending C-FIND response; count the
-# "Pending" markers from findscu output (NUL-stripped to avoid log noise).
-count_mwl_responses() {
-    local output="$1"
-    printf '%s' "${output}" | tr -d '\0' | grep -c "Pending" || true
-}
-
-# Run a worklist query and assert the pending-response count meets the minimum.
-# Usage: run_mwl_test "description" expected_min <findscu args...>
+# Run a verbose worklist query and require exit 0, final Success, and exact count.
+# Usage: run_mwl_test "description" expected_count <findscu args...>
 run_mwl_test() {
     local description="$1"
-    local expected_min="$2"
+    local expected_count="$2"
     shift 2
     TEST_TOTAL=$((TEST_TOTAL + 1))
 
-    local output count
-    output=$("$@" 2>&1 | tr -d '\0' || true)
-    count=$(count_mwl_responses "${output}")
+    local rc=0 output count final=missing
+    output=$("$@" 2>&1 | tr -d '\0') || rc=$?
+    count=$(count_find_responses "${output}")
+    if grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${output}"; then
+        final=success
+    fi
 
-    if [ "${count}" -ge "${expected_min}" ]; then
-        print_pass "MWL: ${description} (found ${count}, expected >= ${expected_min})"
+    if [ "${rc}" -eq 0 ] && [ "${final}" = success ] && [ "${count}" -eq "${expected_count}" ]; then
+        print_pass "MWL: ${description} (found ${count}, expected ${expected_count})"
         TEST_PASSED=$((TEST_PASSED + 1))
         return 0
     fi
-    print_fail "MWL: ${description} (found ${count}, expected >= ${expected_min})"
+    print_fail "MWL: ${description} (exit ${rc}, final ${final}, found ${count}, expected ${expected_count})"
     if [ "${VERBOSE}" = "true" ]; then
         echo "${output}" | tail -10 | while IFS= read -r line; do print_verbose "${line}"; done
     fi
@@ -54,51 +48,50 @@ ensure_scp_reachable "MWL server" "${WLM_HOST}" "${WLM_PORT}" "${WLM_AE}" "${MY_
 
 print_header "Modality Worklist (MWL) Tests"
 
-# Test 1: universal query returns every scheduled step (one per patient).
+# Test 1: universal query returns every scheduled step (exact manifest study count).
 run_mwl_test "universal query returns all scheduled steps" "${MANIFEST_STUDY_COUNT}" \
-    findscu -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
-        -k "0010,0010" -k "0010,0020" -k "0040,0100"
+    findscu -v -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
+        -k "0010,0010" -k "0010,0020" -k "0040,0100" || true
 
 # Test 2: filter by Modality (CT) returns exactly the CT scheduled step.
 run_mwl_test "filter by Modality ${MANIFEST_CT_MODALITY}" 1 \
-    findscu -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
-        -k "0010,0010" -k "0040,0100[0].0008,0060=${MANIFEST_CT_MODALITY}"
+    findscu -v -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
+        -k "0010,0010" -k "0040,0100[0].0008,0060=${MANIFEST_CT_MODALITY}" || true
 
-# Test 3: filter by Modality (MR) returns the MR scheduled step.
+# Test 3: filter by Modality (MR) returns exactly the MR scheduled step.
 run_mwl_test "filter by Modality ${MANIFEST_MR_MODALITY}" 1 \
-    findscu -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
-        -k "0010,0010" -k "0040,0100[0].0008,0060=${MANIFEST_MR_MODALITY}"
+    findscu -v -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
+        -k "0010,0010" -k "0040,0100[0].0008,0060=${MANIFEST_MR_MODALITY}" || true
 
 # Test 4: filter by ScheduledStationAETitle returns all (shared station).
 run_mwl_test "filter by ScheduledStationAETitle ${MANIFEST_WLM_STATION_AE}" "${MANIFEST_STUDY_COUNT}" \
-    findscu -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
-        -k "0010,0010" -k "0040,0100[0].0040,0001=${MANIFEST_WLM_STATION_AE}"
+    findscu -v -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
+        -k "0010,0010" -k "0040,0100[0].0040,0001=${MANIFEST_WLM_STATION_AE}" || true
 
-# Test 5: the CT worklist item carries the expected patient identity.
+# Test 5: universal query returns all 3 manifest patient identities and station AE.
 TEST_TOTAL=$((TEST_TOTAL + 1))
-CT_OUT=$(findscu -v -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
+ALL_RC=0
+ALL_OUT=$(findscu -v -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
     -k "0010,0010" -k "0010,0020" \
-    -k "0040,0100[0].0008,0060=${MANIFEST_CT_MODALITY}" 2>&1 | tr -d '\0' || true)
-if grep -q "${MANIFEST_CT_PATIENT_ID}" <<<"${CT_OUT}"; then
-    print_pass "MWL: CT worklist item carries PatientID ${MANIFEST_CT_PATIENT_ID}"
+    -k "0040,0100[0].0008,0060" -k "0040,0100[0].0040,0001" -k "0040,0100[0].0040,0002" \
+    2>&1 | tr -d '\0') || ALL_RC=$?
+if [ "${ALL_RC}" -eq 0 ] \
+   && grep -q "${MANIFEST_CT_PATIENT_ID}" <<<"${ALL_OUT}" \
+   && grep -q "${MANIFEST_MR_PATIENT_ID}" <<<"${ALL_OUT}" \
+   && grep -q "${MANIFEST_CR_PATIENT_ID}" <<<"${ALL_OUT}" \
+   && grep -q "${MANIFEST_WLM_STATION_AE}" <<<"${ALL_OUT}" \
+   && grep -q "${MANIFEST_CT_STUDY_DATE}" <<<"${ALL_OUT}"; then
+    print_pass "MWL: worklist items carry all 3 manifest patients, station AE, and study date"
     TEST_PASSED=$((TEST_PASSED + 1))
 else
-    print_fail "MWL: CT worklist item missing PatientID ${MANIFEST_CT_PATIENT_ID}"
+    print_fail "MWL: worklist items missing expected patient or scheduled-step attributes (rc=${ALL_RC})"
     TEST_FAILED=$((TEST_FAILED + 1))
 fi
 
-# Test 6: negative - a nonexistent modality returns no worklist items.
-TEST_TOTAL=$((TEST_TOTAL + 1))
-NEG_OUT=$(findscu -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
-    -k "0010,0010" -k "0040,0100[0].0008,0060=ZZ" 2>&1 | tr -d '\0' || true)
-NEG_COUNT=$(count_mwl_responses "${NEG_OUT}")
-if [ "${NEG_COUNT}" -eq 0 ]; then
-    print_pass "MWL: nonexistent modality returns 0 worklist items"
-    TEST_PASSED=$((TEST_PASSED + 1))
-else
-    print_fail "MWL: nonexistent modality returns 0 worklist items (got ${NEG_COUNT})"
-    TEST_FAILED=$((TEST_FAILED + 1))
-fi
+# Test 6: negative - a nonexistent modality returns 0 worklist items with exit 0 + Success (#141).
+run_mwl_test "nonexistent modality returns 0 worklist items" 0 \
+    findscu -v -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
+        -k "0010,0010" -k "0040,0100[0].0008,0060=ZZ" || true
 
 # ── Summary ───────────────────────────────────────────
 print_summary "MWL"

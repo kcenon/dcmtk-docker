@@ -142,6 +142,8 @@ jobs:
         run: |
           docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml up -d --no-build --wait --wait-timeout 120
           docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml exec -T test-client /tests/test-restricted-mode.sh
+          docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml exec -T test-client /tests/test-find.sh
+          docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml exec -T test-client /tests/test-move.sh
       - name: Dump logs on failure
         if: needs.changes.outputs.runtime == 'true' && failure()
         run: docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml logs --no-color || docker compose logs --no-color || true
@@ -398,6 +400,9 @@ jobs:
       - name: Verify load smoke rejects injected faults
         if: needs.changes.outputs.runtime == 'true'
         run: bash scripts/test-load-verdict.sh
+      - name: Verify test suites reject negative mutations
+        if: needs.changes.outputs.runtime == 'true'
+        run: bash scripts/test-negative-verdicts.sh
       - uses: ./.github/actions/wipe-pacs-storage
         if: needs.changes.outputs.runtime == 'true'
       - name: Run the full aggregator and assert exit 0
@@ -575,6 +580,15 @@ jobs:
       - name: Run test-restricted-mode.sh against the restricted overlay
         if: needs.changes.outputs.runtime == 'true'
         run: docker compose exec -T test-client /tests/test-restricted-mode.sh
+      - uses: ./.github/actions/wipe-pacs-storage
+        if: needs.changes.outputs.runtime == 'true'
+      - name: Run whitelisted positive workflows under the restricted overlay
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          docker compose exec -T test-client /tests/test-store.sh
+          docker compose exec -T test-client /tests/test-find.sh
+          docker compose exec -T test-client /tests/test-move.sh
+          docker compose exec -T test-client /tests/test-get.sh
       - name: Dump logs on failure
         if: needs.changes.outputs.runtime == 'true' && failure()
         run: |
