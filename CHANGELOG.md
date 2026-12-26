@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-27
+
+### Fixed
+- Fixed a 41-character commit SHA typo on `docker/login-action` in `.github/workflows/release-image.yml` by pinning verified `v4.8.0` commit `8aa5831fb8d48d8f76594c7ddde61ae58019f550`.
+
 ## [0.4.0] - 2026-12-27
 
 ### Added
@@ -115,7 +120,8 @@ a two-PACS topology plus a `storescp` C-MOVE receiver and a test-client SCU cont
 deterministic synthetic CT/MR/CR data, an opt-in AE-whitelist restricted profile, and a
 scripted DIMSE test suite with receiver-side C-MOVE verification.
 
-[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.4.0...develop
+[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.4.1...develop
+[0.4.1]: https://github.com/kcenon/dcmtk-docker/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kcenon/dcmtk-docker/releases/tag/v0.2.0
