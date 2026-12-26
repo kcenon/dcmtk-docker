@@ -1,24 +1,44 @@
 --- a/dcmqrdb/libsrc/dcmqrdbi.cc
 +++ b/dcmqrdb/libsrc/dcmqrdbi.cc
-@@ -3258,8 +3258,28 @@
-     static unsigned int seed = (unsigned int)time(NULL);
+@@ -3251,17 +3251,46 @@
+     OFStandard::snprintf(prefix, sizeof(prefix), "%s_", m);
+     // unsigned int seed = fnamecreator.hashString(SOPInstanceUID);
+
+-    // Make seed static so that multiple/concurrent calls to this method
+-    // will not use a seed that is initialized by the same time. Instead,
+-    // rely on a seed that is updated by each call to makeFilename below, thus
+-    // resulting in more "randomness" when called within the same second.
+-    static unsigned int seed = (unsigned int)time(NULL);
++    // Make seed static and bound to the current PID so forked association
++    // handlers do not inherit a parent seed or collide within the same second.
++    // Reserve the chosen path atomically via O_CREAT | O_EXCL so concurrent
++    // allocators never share a store filename.
++    static unsigned int seed = 0;
++    static pid_t seed_pid = 0;
++    const pid_t pid = getpid();
++    if (seed_pid != pid)
++    {
++        seed = static_cast<unsigned int>(time(NULL))
++             ^ (static_cast<unsigned int>(pid) * 2654435761u);
++        if (seed == 0) seed = 1;
++        seed_pid = pid;
++    }
      newImageFileName[0]=0; // return empty string in case of error
 -    if (! fnamecreator.makeFilename(seed, handle_->storageArea, prefix, ".dcm", filename))
 -        return QR_EC_IndexDatabaseError;
--
--    OFStandard::strlcpy(newImageFileName, filename.c_str(), newImageFileNameLen);
--    return EC_Normal;
-+    // The filename creator only checks stat(). Forked association handlers
-+    // can choose the same absent name before either saves its dataset.
-+    // Reserve the path atomically on this Linux image; a successful caller
-+    // owns a distinct file even when another process uses the same seed.
 +    for (unsigned int attempt = 0; attempt < 1024; ++attempt)
 +    {
 +        if (!fnamecreator.makeFilename(seed, handle_->storageArea, prefix, ".dcm", filename)
 +            || filename.length() >= newImageFileNameLen)
 +            return QR_EC_IndexDatabaseError;
-+
-+        const int fd = open(filename.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+
+-    OFStandard::strlcpy(newImageFileName, filename.c_str(), newImageFileNameLen);
+-    return EC_Normal;
++        int fd;
++        do
++        {
++            fd = open(filename.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0640);
++        } while (fd < 0 && errno == EINTR);
 +        if (fd < 0)
 +        {
 +            if (errno == EEXIST) continue;
@@ -34,3 +54,5 @@
 +    }
 +    return QR_EC_IndexDatabaseError;
  }
+
+

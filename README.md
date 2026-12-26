@@ -1,11 +1,12 @@
 # DCMTK PACS Test Environment
 
-**Status: active** | **Latest release:** [v0.3.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.3.0) ([changelog](CHANGELOG.md))
+**Status: active** | **Latest release:** [v0.4.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.4.0) ([changelog](CHANGELOG.md))
 
 **Language:** **English** | [한국어](README.kr.md)
 
 [![Test Isolation](https://github.com/kcenon/dcmtk-docker/actions/workflows/test-isolation.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/test-isolation.yml)
 [![Host tests](https://github.com/kcenon/dcmtk-docker/actions/workflows/host-tests.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/host-tests.yml)
+[![Static Analysis](https://github.com/kcenon/dcmtk-docker/actions/workflows/static-analysis.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/static-analysis.yml)
 [![Documentation Audit](https://github.com/kcenon/dcmtk-docker/actions/workflows/doc-audit.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/doc-audit.yml)
 
 ## Overview
@@ -87,13 +88,13 @@ uncompressed data by default and opt-in lossless compressed transfer syntaxes.
 | C-GET (Retrieve) | ✅ | `getscu` retrieves CT/MR/CR studies into fresh scratch directories; tests compare exact counts, SOP UIDs, metadata and full PixelData |
 | Uncompressed transfer syntaxes | ✅ | Implicit VR LE, Explicit VR LE, Explicit VR BE |
 | AE-title access control | ✅ | Opt-in restricted (whitelist) profile |
-| Non-root container | ✅ | Network-facing PACS/receiver services run as the unprivileged `pacs` user (the test-client helper runs as root for host-mounted writes) |
+| Non-root & read-only SCPs | ✅ | All four SCPs run as `pacs` (`10001`) with `cap_drop: [ALL]` and `read_only: true` (`/tmp` tmpfs) (`test-client` keeps host `./data` UID/GID write permissions) |
 | Lossless compressed transfer syntaxes | ✅ | Opt-in `DICOM_TRANSFER_SYNTAX` presets for JPEG Lossless, JPEG-LS Lossless, and RLE; CI verifies negotiated C-STORE, compressed C-MOVE and decoded PixelData. No JPEG 2000 codec |
 | DICOMweb (WADO-RS / QIDO-RS / STOW-RS) | ❌ | Not a DCMTK feature |
 | Modality Worklist (MWL) | ✅ | Served by `wlmscpfs` (`mwl-server`); query with `findscu -W` |
 | MPPS | ❌ | DCMTK ships no MPPS SCP — use Orthanc / dcm4chee |
 | Storage Commitment | ❌ | DCMTK ships no Storage-Commitment SCP — use dcm4chee |
-| TLS / secure transport | ✅ | The TLS overlay serves incoming associations using DCMTK 3.6.9 with OpenSSL; CI checks secure C-ECHO and plaintext rejection. Outgoing C-MOVE stays cleartext; `movescu` and `wlmscpfs` have no TLS options |
+| TLS / secure transport | ✅ | The TLS overlay enforces mTLS (`+tls` / `+cf` / `-rc`) with X.509 v3 SAN/EKU and key separation; CI verifies secure C-ECHO/C-STORE/C-FIND/C-GET and plaintext/rogue-CA rejection |
 
 For DICOMweb or MPPS / Storage-Commitment workflows,
 reach for [Orthanc](https://www.orthanc-server.com/) or
@@ -136,9 +137,9 @@ The default configuration is for isolated test networks only and is **not safe
 for production use**:
 
 - Both PACS servers accept associations from any Calling AE Title (`ANY` Peers).
-- Published ports bind to all host interfaces (`0.0.0.0`) unless
-  `PACS_BIND_ADDR` names one, and Docker's published ports bypass host
-  firewalls such as `ufw`.
+- Published ports default to loopback (`127.0.0.1` via `PACS_BIND_ADDR`).
+  Setting `PACS_BIND_ADDR=0.0.0.0` exposes published ports on all interfaces
+  and bypasses host firewalls such as `ufw`.
 - The opt-in restricted profile (`docker-compose.restricted.yml`) limits Calling
   AE Titles for the two PACS servers only; `storescp-receiver` and `mwl-server`
   accept any caller in every mode.

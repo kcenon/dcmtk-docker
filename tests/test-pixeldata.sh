@@ -60,10 +60,10 @@ assert_pixeldata_present() {
     }
 
     # dcmdump renders PixelData as: (7fe0,0010) OW (PixelData) ...
-    if echo "${dump}" | grep -q '(7fe0,0010)'; then
+    if grep -q '(7fe0,0010)' <<<"${dump}"; then
         # Confirm it is non-empty by checking the length token is > 0
         local len
-        len=$(echo "${dump}" | grep '(7fe0,0010)' | head -1 \
+        len=$(grep -m1 '(7fe0,0010)' <<<"${dump}" \
               | sed -nE 's/.*# *([0-9]+).*/\1/p')
         if [ -n "${len}" ] && [ "${len}" -gt 0 ]; then
             print_pass "PixelData: ${label} has non-empty (7FE0,0010) [${len} bytes]"
@@ -160,7 +160,7 @@ assert_file_valid() {
 
     local out exit_code=0
     out=$(dcmftest "${file}" 2>&1) || exit_code=$?
-    if [ "${exit_code}" -eq 0 ] && printf '%s\n' "${out}" | head -1 | grep -q '^yes:'; then
+    if [ "${exit_code}" -eq 0 ] && [[ "${out}" == yes:* ]]; then
         print_pass "PixelData: ${label} dcmftest valid"
         TEST_PASSED=$((TEST_PASSED + 1))
         return 0
@@ -234,10 +234,10 @@ assert_multi_instance_count() {
     return 1
 }
 
-# ── Helper: assert rendered pixel value range (opt-in) ─
-# Slow path (~500ms/file): renders to 16-bit PGM, scans the binary
-# section, and asserts every sample is within [MIN, MAX].
-# Gated by PIXEL_RANGE_CHECK=true so the default fast path is unaffected.
+# ── Helper: assert rendered pixel value range and modality bounds (opt-in) ─
+# Checks BOTH DCMTK's modality-transformed pixel min/max against expected
+# modality bounds (e.g. CT -1000..1000, MR 256..3800, CR 500..15000) AND
+# renders a PGM to verify non-degenerate display samples within [0, maxval].
 assert_pixel_range() {
     local label="$1"
     local file="$2"
@@ -245,6 +245,18 @@ assert_pixel_range() {
     local max="$4"
 
     TEST_TOTAL=$((TEST_TOTAL + 1))
+
+    local info got_mod_min got_mod_max
+    info=$(dcm2pnm -v --image-info --no-output "${file}" 2>&1 || true)
+    got_mod_min=$(grep -m1 'minimum pixel value' <<<"${info}" | sed -nE 's/.*:[[:space:]]*(-?[0-9.]+)[[:space:]]*$/\1/p')
+    got_mod_max=$(grep -m1 'maximum pixel value' <<<"${info}" | sed -nE 's/.*:[[:space:]]*(-?[0-9.]+)[[:space:]]*$/\1/p')
+    if [ -z "${got_mod_min}" ] || [ -z "${got_mod_max}" ] \
+       || ! awk -v a="${got_mod_min}" -v b="${got_mod_max}" -v lo="${min}" -v hi="${max}" \
+                'BEGIN { exit !(a + 0 >= lo + 0 && b + 0 <= hi + 0 && a + 0 < b + 0) }'; then
+        print_fail "PixelData: ${label} modality pixel range [${got_mod_min:-?},${got_mod_max:-?}] outside [${min},${max}]"
+        TEST_FAILED=$((TEST_FAILED + 1))
+        return 1
+    fi
 
     local out_pgm
     out_pgm=$(mktemp --suffix=.pgm)
@@ -257,31 +269,34 @@ assert_pixel_range() {
         return 1
     fi
 
-    # Locate end of PNM header: 3 newlines (P5, dims, maxval).
-    local header_bytes
-    header_bytes=$(awk 'BEGIN{n=0; b=0} {n++; b += length($0) + 1; if (n == 3) {print b; exit}}' "${out_pgm}")
-    if [ -z "${header_bytes}" ] || [ "${header_bytes}" -le 0 ]; then
+    local header_bytes maxval
+    read -r header_bytes maxval <<<"$(awk 'BEGIN{n=0; b=0; mv=""}
+        { b += length($0) + 1; if ($0 ~ /^#/) next; n++; if (n == 3) { mv=$1; print b, mv; exit } }' "${out_pgm}")"
+    if [ -z "${header_bytes:-}" ] || [ "${header_bytes}" -le 0 ] || [ -z "${maxval:-}" ]; then
         print_fail "PixelData: ${label} could not parse PNM header for range scan"
         TEST_FAILED=$((TEST_FAILED + 1))
         return 1
     fi
 
-    # PGM with maxval > 255 stores 16-bit big-endian samples per spec.
+    local od_fmt="-tu1"
+    [ "${maxval}" -gt 255 ] && od_fmt="-tu2 --endian=big"
     local got_min got_max
+    # shellcheck disable=SC2086
     read -r got_min got_max <<<"$(tail -c +$((header_bytes + 1)) "${out_pgm}" \
-        | od -An -tu2 --endian=big 2>/dev/null \
+        | od -An ${od_fmt} 2>/dev/null \
         | awk 'BEGIN{mn=4294967295; mx=-1}
                {for (i=1; i<=NF; i++) { v = $i + 0; if (v < mn) mn = v; if (v > mx) mx = v }}
                END{ if (mx == -1) print ""; else print mn, mx }')"
 
     if [ -n "${got_min:-}" ] && [ -n "${got_max:-}" ] \
-            && [ "${got_min}" -ge "${min}" ] && [ "${got_max}" -le "${max}" ]; then
-        print_pass "PixelData: ${label} display range [${got_min},${got_max}] within [${min},${max}]"
+       && [ "${got_min}" -ge 0 ] && [ "${got_max}" -le "${maxval}" ] \
+       && [ "${got_min}" -lt "${got_max}" ]; then
+        print_pass "PixelData: ${label} modality=[${got_mod_min},${got_mod_max}] within [${min},${max}], display=[${got_min},${got_max}]/${maxval}"
         TEST_PASSED=$((TEST_PASSED + 1))
         return 0
     fi
 
-    print_fail "PixelData: ${label} display range [${got_min:-?},${got_max:-?}] outside [${min},${max}]"
+    print_fail "PixelData: ${label} display range [${got_min:-?},${got_max:-?}] invalid for maxval ${maxval}"
     TEST_FAILED=$((TEST_FAILED + 1))
     return 1
 }
@@ -428,9 +443,9 @@ assert_ct_hu_values() {
 # helper used by scripts/generate-test-data.sh.
 # Format: rows cols bits_stored pix_rep photometric
 declare -A PIXEL_EXPECTED=(
-    [ct]="${CT_PIXEL_ROWS} ${CT_PIXEL_COLS} 16 1 MONOCHROME2"
-    [mr]="${MR_PIXEL_ROWS} ${MR_PIXEL_COLS} 12 0 MONOCHROME2"
-    [cr]="${CR_PIXEL_ROWS} ${CR_PIXEL_COLS} 14 0 MONOCHROME2"
+    [ct]="${CT_PIXEL_ROWS} ${CT_PIXEL_COLS} 16 1 MONOCHROME2 -1000 1000"
+    [mr]="${MR_PIXEL_ROWS} ${MR_PIXEL_COLS} 12 0 MONOCHROME2 256 3800"
+    [cr]="${CR_PIXEL_ROWS} ${CR_PIXEL_COLS} 14 0 MONOCHROME2 500 15000"
 )
 
 # Displayed HU of the CT bands, left to right. Mirrors hu_values in
@@ -439,41 +454,38 @@ CT_EXPECTED_HU_BANDS="-1000 -100 40 60 100 600 1000"
 
 # ── Tests ─────────────────────────────────────────────
 for modality in ct mr cr; do
-    sample=$(find "${TEST_DATA_DIR}/${modality}" -name "*.dcm" 2>/dev/null | head -1)
-    if [ -z "${sample}" ]; then
-        print_skip "PixelData: ${modality^^} sample file not found"
+    mapfile -d '' samples < <(find "${TEST_DATA_DIR}/${modality}" -maxdepth 1 -name "*.dcm" -print0 2>/dev/null | sort -z)
+    if [ "${#samples[@]}" -eq 0 ]; then
+        print_skip "PixelData: ${modality^^} sample files not found"
         continue
     fi
-    label="${modality^^} (first instance)"
 
-    # Existing assertions (preserved unchanged)
-    assert_pixeldata_present "${label}" "${sample}" || true
-    assert_dcm2pnm_renders   "${label}" "${sample}" || true
-
-    # New attribute-level assertions (always-on)
     entry="${PIXEL_EXPECTED[${modality}]:-}"
-    if [ -z "${entry}" ]; then
-        print_skip "PixelData: ${label} no expected-value table entry; skipping attribute checks"
-    else
-        read -r exp_rows exp_cols exp_bs exp_pr exp_pm <<<"${entry}"
-        assert_pixel_attributes   "${label}" "${sample}" \
-            "${exp_rows}" "${exp_cols}" "${exp_bs}" "${exp_pr}" "${exp_pm}" || true
-        assert_file_valid         "${label}" "${sample}" || true
-        assert_dcm2pnm_dimensions "${label}" "${sample}" "${exp_rows}" "${exp_cols}" || true
+    for sample in "${samples[@]}"; do
+        label="${modality^^} ($(basename "${sample}"))"
 
-        # CT-only: verify the Rescale tags required by PS3.3 C.8.2.1 and the
-        # HU values they produce.
-        if [ "${modality}" = "ct" ]; then
-            assert_ct_rescale   "${label}" "${sample}" "0" "1.0" "HU" || true
-            assert_ct_hu_values "${label}" "${sample}" "${exp_cols}" || true
-        fi
+        assert_pixeldata_present "${label}" "${sample}" || true
+        assert_dcm2pnm_renders   "${label}" "${sample}" || true
 
-        # Opt-in slow-path range assertion. Range stays wide (full uint16) until
-        # #13 narrows per-modality value ranges.
-        if [ "${PIXEL_RANGE_CHECK:-false}" = "true" ]; then
-            assert_pixel_range "${label}" "${sample}" 0 65535 || true
+        if [ -z "${entry}" ]; then
+            print_skip "PixelData: ${label} no expected-value table entry; skipping attribute checks"
+        else
+            read -r exp_rows exp_cols exp_bs exp_pr exp_pm exp_min exp_max <<<"${entry}"
+            assert_pixel_attributes   "${label}" "${sample}" \
+                "${exp_rows}" "${exp_cols}" "${exp_bs}" "${exp_pr}" "${exp_pm}" || true
+            assert_file_valid         "${label}" "${sample}" || true
+            assert_dcm2pnm_dimensions "${label}" "${sample}" "${exp_rows}" "${exp_cols}" || true
+
+            if [ "${modality}" = "ct" ]; then
+                assert_ct_rescale   "${label}" "${sample}" "0" "1.0" "HU" || true
+                assert_ct_hu_values "${label}" "${sample}" "${exp_cols}" || true
+            fi
+
+            if [ "${PIXEL_RANGE_CHECK:-false}" = "true" ]; then
+                assert_pixel_range "${label}" "${sample}" "${exp_min}" "${exp_max}" || true
+            fi
         fi
-    fi
+    done
 done
 
 # Optional cross-modality count check, opt-in via env so the default behavior

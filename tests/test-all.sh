@@ -103,25 +103,28 @@ run_suite() {
     echo "${output}"
     echo ""
 
-    # Count [PASS] and [FAIL] lines directly from test output
-    local passed failed total
-    passed=$(echo "${output}" | grep -c '^\[PASS\]' || true)
-    failed=$(echo "${output}" | grep -c '^\[FAIL\]' || true)
+    # Count [PASS], [FAIL], and [SKIP] lines directly from test output.
+    local passed failed skipped total
+    passed=$(grep -c '^\[PASS\]' <<<"${output}" || true)
+    failed=$(grep -c '^\[FAIL\]' <<<"${output}" || true)
+    skipped=$(grep -c '^\[SKIP\]' <<<"${output}" || true)
     total=$((passed + failed))
-
-    # Fallback: also count colored PASS/FAIL (ANSI codes before [PASS]/[FAIL])
-    if [ "${total}" -eq 0 ]; then
-        passed=$(echo "${output}" | grep -c 'PASS' || true)
-        failed=$(echo "${output}" | grep -c 'FAIL' || true)
-        total=$((passed + failed))
-    fi
 
     TOTAL_PASSED=$((TOTAL_PASSED + passed))
     TOTAL_FAILED=$((TOTAL_FAILED + failed))
     TOTAL_TESTS=$((TOTAL_TESTS + total))
 
     if [ "${exit_code}" -eq 0 ]; then
-        SUITE_RESULTS="${SUITE_RESULTS}$(printf "  ${C_GREEN}[PASS]${C_RESET} %s: %d/%d passed\n" "${name}" "${passed}" "${total}")\n"
+        if [ "${total}" -eq 0 ] && [ "${skipped}" -gt 0 ]; then
+            SUITE_RESULTS="${SUITE_RESULTS}$(printf "  ${C_GREEN}[SKIP]${C_RESET} %s: %d skipped\n" "${name}" "${skipped}")\n"
+        elif [ "${total}" -eq 0 ] && [ "${skipped}" -eq 0 ]; then
+            SUITE_RESULTS="${SUITE_RESULTS}$(printf "  ${C_RED}[FAIL]${C_RESET} %s: produced 0 assertions and 0 skips\n" "${name}")\n"
+            SUITES_FAILED=$((SUITES_FAILED + 1))
+        else
+            local skip_note=""
+            [ "${skipped}" -gt 0 ] && skip_note=" (${skipped} skipped)"
+            SUITE_RESULTS="${SUITE_RESULTS}$(printf "  ${C_GREEN}[PASS]${C_RESET} %s: %d/%d passed%s\n" "${name}" "${passed}" "${total}" "${skip_note}")\n"
+        fi
     else
         # Record the process-level failure even if the suite printed no [FAIL]
         # markers (e.g. it aborted under set -e before any assertion ran).

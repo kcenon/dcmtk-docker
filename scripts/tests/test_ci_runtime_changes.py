@@ -15,9 +15,12 @@ class RuntimeChangesTests(unittest.TestCase):
         self.assertFalse(changes.needs_runtime(["README.md", "VERSION", "CHANGELOG.md", "docs/image.png"]))
 
     def test_runtime_workflow_mixed_and_unknown(self):
-        for path in ["pacs.sh", "env.default", ".dockerignore", "patches/fix.patch",
-                     "tests/test-store.sh", "docker-compose.new.yml", "config/peer.cfg",
-                     ".github/workflows/test-isolation.yml", "scripts/README.md", "new-runtime-file"]:
+        for path in ["pacs.sh", "env.default", ".dockerignore", ".gitattributes",
+                     "patches/fix.patch", "tests/test-store.sh",
+                     "docker-compose.new.yml", "config/peer.cfg",
+                     ".github/workflows/test-isolation.yml",
+                     ".github/actions/wait-for-scps/action.yml",
+                     "scripts/README.md", "new-runtime-file"]:
             with self.subTest(path=path):
                 self.assertTrue(changes.needs_runtime(["README.md", path]))
 

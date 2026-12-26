@@ -6,7 +6,6 @@
 
 # ── TTY detection and colors ─────────────────────────
 if [ -t 1 ]; then
-    IS_TTY=true
     C_GREEN='\033[0;32m'
     C_RED='\033[0;31m'
     C_YELLOW='\033[0;33m'
@@ -14,7 +13,6 @@ if [ -t 1 ]; then
     C_BOLD='\033[1m'
     C_RESET='\033[0m'
 else
-    IS_TTY=false
     C_GREEN=''
     C_RED=''
     C_YELLOW=''

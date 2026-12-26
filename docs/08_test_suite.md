@@ -155,8 +155,11 @@ second adds four disjoint sets, preserving the original fixtures as well.
 The test-client mounts both PACS storage volumes read-only for inventories.
 
 The host runner `bash scripts/test-storage-recovery.sh` also performs
-bidirectional PACS-to-PACS C-MOVE, three restarts, container recreation with
-volumes retained, and an idle secondary SIGKILL. It verifies the complete
+bidirectional PACS-to-PACS C-MOVE, three restarts, aborted mid-dataset
+C-STORE orphan-file verification (confirming zero 0-byte `.dcm` files remain),
+container recreation with `GENERATE_TEST_DATA=false` (confirming `read_only: true`
+and `pacs-data` self-containment), container recreation with volumes retained,
+and an idle secondary SIGKILL. It verifies the complete
 instance set after each event. It leaves the reported test-client workspace
 available for inspection. Use a fresh project for another full run because
 the disjoint instances intentionally remain stored. This dedicated CI suite
@@ -303,10 +306,10 @@ PIXEL_DATA_PROFILE=realistic GENERATE_PIXEL_DATA=true \
 ```
 
 When the test-client runs without `GENERATE_PIXEL_DATA=true`,
-`./pacs.sh test pixeldata` prints a `SKIP` line and exits 0 — useful for
-confirming the CLI wiring without regenerating any data. CI currently
-exercises the conservative profile only; the realistic profile remains an
-opt-in local check.
+`./pacs.sh test pixeldata` prints a `[SKIP]` line and exits 0 — useful for
+confirming the CLI wiring without regenerating any data. CI exercises both the
+`conservative` profile and the `realistic` profile (with `PIXEL_RANGE_CHECK=true`
+and full C-GET PixelData SHA-256 verification across all 13 instances).
 
 The generator reuses existing data only when its own `ct/`, `mr/` and `cr/`
 folders are complete and were made with the current `GENERATE_PIXEL_DATA`,
@@ -314,16 +317,26 @@ PixelData sizes and `OID_ROOT`; otherwise it writes them again, so switching
 these settings needs no manual wipe, even after `docker compose down -v`,
 which leaves the bind-mounted `data/` in place. Other files under `data/` are
 left alone and do not affect it. `tests/test-generator-reuse.sh` checks this
-in CI. The PACS storage volume also caches a `<storage>/<AE_TITLE>/.indexed`
-marker (see note below); delete it whenever the instances themselves change,
-for example after a new `OID_ROOT`, so the server re-indexes them.
+in CI. `pacs-server` seeds its own fixtures inside `<storage>/<AE_TITLE>/seed`
+and writes a `sig=<sha256>` hash to `<storage>/<AE_TITLE>/.indexed` so changing
+fixture settings automatically regenerates and re-indexes PACS storage too.
 
-> **Note:** The `pacs-server` indexes test DICOM files into its database on
-> first startup and writes a marker file at `<storage>/<AE_TITLE>/.indexed`
-> to skip re-indexing on subsequent restarts. After adding new DICOM files
-> to the storage area, delete the marker (or wipe the storage volume) to
-> force a re-index. See [docs/06_dcmqridx_behavior.md](06_dcmqridx_behavior.md)
+> **Note:** On first startup `pacs-server` writes `sig=<sha256>` into
+> `<storage>/<AE_TITLE>/.indexed` to skip redundant `dcmqridx` runs across
+> restarts, while 0-byte `.indexed` markers written by `touch` during host
+> storage wipes (`pacs.sh clean_pacs_storage` / `wipe-pacs-storage`) keep the
+> archive empty. See [docs/06_dcmqridx_behavior.md](06_dcmqridx_behavior.md)
 > for details on the underlying `dcmqridx` semantics.
+
+Additional CI guardrails:
+- `scripts/test-negative-verdicts.sh` injects negative mutations on a live
+  stack to verify restricted-mode rejection fails against permissive `ANY`
+  templates, unused-port checks fail against open ports, unknown Called AE
+  rejections fail zero-match C-FIND/MWL/C-MOVE verdicts, and `test-all.sh`
+  rejects empty `0/0/0` suites while reporting skip-only suites as `[SKIP]`.
+- `restricted-mode` runs both negative AE rejections (`tests/test-restricted-mode.sh`)
+  and positive whitelisted workflows (`test-store`, `test-find`, `test-move`,
+  `test-get`) under `docker-compose.restricted.yml`.
 
 ## Independent TLS runtime check
 

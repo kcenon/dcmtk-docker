@@ -13,7 +13,7 @@ cat /tmp/original-reservation.log
 grep -E 'allocations=128 .*reserved=0 child_failures=0 expected=128' /tmp/original-reservation.log
 
 cd /src/dcmtk-*/
-patch -p1 < /patches/atomic-store-filenames.patch
+patch --fuzz=0 -p1 < /patches/atomic-store-filenames.patch
 cat /patches/reservation-test.cmake >> CMakeLists.txt
 cmake -S . -B /build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
     -DCMAKE_CXX_STANDARD=17 -DDCMTK_ENABLE_STL=ON -DDCMTK_ENABLE_PRIVATE_TAGS=ON \

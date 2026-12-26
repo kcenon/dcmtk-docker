@@ -109,6 +109,46 @@ class StackComposeFilesTests(unittest.TestCase):
         (up,) = self.compose(calls, "up")
         self.assertEqual(up["args"], ["compose", "up", "-d", "--build"])
         self.assert_stack_files(up)
+        waited = [c["args"][3] for c in calls if c["args"][:3] == ["compose", "ps", "-q"]]
+        self.assertIn("test-client", waited)
+
+    def test_up_returns_nonzero_when_a_service_stays_unhealthy(self):
+        fake = self.path / "docker"
+        target = 'print("healthy" if "Health" in fmt else "running")'
+        self.assertIn(target, FAKE_DOCKER)
+        fake.write_text(FAKE_DOCKER.replace(
+            target,
+            'print("starting" if ("Health" in fmt and "test-client" in a[-1]) else ("healthy" if "Health" in fmt else "running"))',
+        ))
+        fake.chmod(0o755)
+        self.stack((self.overlay, True))
+        self.env["PACS_UP_TIMEOUT"] = "1"
+        proc, _ = self.run_cli("up")
+        self.assertNotEqual(proc.returncode, 0)
+
+    def test_down_and_clean_keep_stack_files_and_tolerate_bad_labels(self):
+        for cmd in ("down", "clean"):
+            with self.subTest(cmd=cmd, mode="valid"):
+                (self.path / "calls.jsonl").unlink(missing_ok=True)
+                (self.path / "state" / "down").unlink(missing_ok=True)
+                self.stack((self.overlay, True), (self.overlay, True))
+                proc, calls = self.run_cli(cmd)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                (dc,) = self.compose(calls, "down")
+                self.assert_stack_files(dc)
+            for label_mode, containers in (
+                ("mismatch", ((self.overlay, True), (str(self.base), True))),
+                ("missing-file", (("{},{}".format(self.base, self.path / "gone.yml"), True),)),
+                ("empty-label", (("", True),)),
+            ):
+                with self.subTest(cmd=cmd, mode=label_mode):
+                    (self.path / "calls.jsonl").unlink(missing_ok=True)
+                    (self.path / "state" / "down").unlink(missing_ok=True)
+                    self.stack(*containers)
+                    proc, calls = self.run_cli(cmd)
+                    self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                    (dc,) = self.compose(calls, "down")
+                    self.assertEqual(dc["COMPOSE_FILE"], None)
 
     def test_reset_removes_and_restarts_with_the_stack_files(self):
         self.stack((self.overlay, True))

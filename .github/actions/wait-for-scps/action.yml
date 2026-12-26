@@ -1,0 +1,54 @@
+name: Wait for DICOM services
+description: Poll Compose health status until SCP services and test-client are healthy
+inputs:
+  services:
+    description: Space-separated list of Compose service names to wait for
+    required: false
+    default: 'pacs-server pacs-server-2 storescp-receiver mwl-server test-client'
+  max-attempts:
+    description: Maximum number of 2-second polling attempts
+    required: false
+    default: '90'
+runs:
+  using: composite
+  steps:
+    - name: Wait for services to report healthy
+      shell: bash
+      env:
+        WAIT_SERVICES: ${{ inputs.services }}
+        MAX_ATTEMPTS: ${{ inputs.max-attempts }}
+      run: |
+        for i in $(seq 1 "$MAX_ATTEMPTS"); do
+          pending=""
+          for svc in $WAIT_SERVICES; do
+            cid=$(docker compose ps -q "$svc" 2>/dev/null | head -n1)
+            if [ -n "$cid" ]; then
+              status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null || echo "starting")
+            else
+              status="starting"
+            fi
+            if [ "$status" != "healthy" ]; then
+              pending="$pending $svc=$status"
+            fi
+          done
+          if [ -z "$pending" ]; then
+            echo "All required services are healthy: $WAIT_SERVICES"
+            exit 0
+          fi
+          echo "waiting for services (attempt $i/$MAX_ATTEMPTS, pending:$pending)"
+          sleep 2
+        done
+        echo "ERROR: not all services became healthy in time"
+        for svc in $WAIT_SERVICES; do
+          cid=$(docker compose ps -q "$svc" 2>/dev/null | head -n1)
+          if [ -n "$cid" ]; then
+            status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null || echo "missing")
+          else
+            status="missing"
+          fi
+          if [ "$status" != "healthy" ]; then
+            echo "=== $svc not healthy (status: $status); logs ==="
+            docker compose logs --tail=100 "$svc" || true
+          fi
+        done
+        exit 1

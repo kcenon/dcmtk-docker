@@ -1,124 +1,92 @@
 # Release Process
 
 This project uses a three-tier branch model and cuts versioned releases on
-`main`. The procedure below keeps `VERSION`, `CHANGELOG.md`, and the git tag in
-sync on every release so a downstream consumer pinning a version gets exactly
-what the changelog describes.
+`main`. The procedure below keeps `VERSION`, `CHANGELOG.md`, git tags, and the
+published GHCR image in sync on every release so downstream consumers receive an
+immutable, verified release boundary.
 
 ## Branch model
 
-- **feature branches** (`feat/issue-NN-*`, `fix/issue-NN-*`) — one per issue,
-  branched from `develop`.
-- **develop** — integration branch; feature branches squash-merge here after CI
-  passes.
+- **feature branches** (`feat/*`, `fix/*`, `docs/*`, `test/*`) — branched from
+  `develop`.
+- **develop** — integration branch; feature PRs squash-merge here after CI passes.
 - **main** — the published default branch; carries tagged releases only.
   Protected; never pushed to directly.
 
 ## Cutting a release (`develop` → `main`)
 
-1. Ensure `develop` is green and the issues for the release milestone are closed.
-2. **Bump the version**: set `VERSION` to the new `X.Y.Z` (SemVer — MINOR for
-   new features, PATCH for fixes), and point the README status line's release
-   link at `vX.Y.Z` (`scripts/readme_lint.py` fails while they differ).
-3. **Roll the changelog**: in `CHANGELOG.md`, rename `## [Unreleased]` to
-   `## [X.Y.Z] - YYYY-MM-DD`, add a fresh empty `## [Unreleased]` above it, and
-   refresh the compare links at the bottom of the file.
-4. Commit the bump on `develop` (e.g. `chore(release): X.Y.Z`).
-5. **Promote to `main`**: open a PR from `develop` to `main` (or fast-forward),
-   preserving the squash-linear history, and merge it.
-6. **Tag** the release commit with an annotated tag:
+1. Ensure `develop` is green and all release-milestone issues are closed or
+   referenced with `Closes #<n>` in the release PR targeting `main`.
+2. **Bump the version** (via PR to `develop`): set `VERSION` to `X.Y.Z`
+   (SemVer — MINOR for new features, PATCH for fixes), and update the README
+   status line release link to `vX.Y.Z` (`scripts/readme_lint.py` fails while
+   they differ), along with version badges in active architecture docs/SVGs.
+3. **Roll the changelog**: in `CHANGELOG.md`, rename `[Unreleased]` entries
+   under `## [X.Y.Z] - YYYY-MM-DD`, keep a fresh empty `## [Unreleased]` above
+   it, and refresh the compare links at the bottom of the file.
+4. **Promote to `main` cleanly**: open a release PR from `develop` to `main`
+   and merge with a **merge commit** (`gh pr merge <pr> --merge`), NEVER
+   `--squash` and NEVER direct-push or force-push. Preserving `develop`'s
+   ancestry on `main` guarantees subsequent promotion PRs merge cleanly without
+   artificial conflicts or history rewrites. Do **not** delete `develop`.
+5. **Tag** the promoted merge commit on `main` with an annotated tag:
    ```bash
-   git checkout main && git pull
+   git checkout main && git pull --ff-only origin main
    git tag -a vX.Y.Z -m "Release X.Y.Z"
    git push origin vX.Y.Z
    ```
-   `git describe` and downstream pins now resolve to `vX.Y.Z`.
-7. **Re-create `develop` from `main`**: the squash merge in step 5 gives
-   `main` a commit that `develop` does not have. If `develop` keeps its old
-   history, the next promotion pull request conflicts wherever a later change
-   edits lines that this release changed (#130 met 27 conflicting files).
-   Right after the tag, before anything else merges into `develop`, point
-   `develop` at the new `main` commit:
-   ```bash
-   git fetch origin
-   git diff --quiet origin/main origin/develop   # must exit 0
-   git push --force-with-lease=develop:<old develop SHA> origin \
-       origin/main:refs/heads/develop
-   ```
-   If `git diff` reports a difference, do not push: a change reached
-   `develop` after the promotion and would be lost. The `develop` protection
-   forbids force pushes for everyone, admins included (`enforce_admins` does
-   not lift that rule), so an admin allows them for this push only:
-   1. Save the output of
-      `gh api repos/kcenon/dcmtk-docker/branches/develop/protection`.
-   2. In Settings > Branches, edit the `develop` rule and turn on "Allow
-      force pushes". If "Specify who can force push" is offered, allow only
-      the admin.
-   3. Run the push above. GitHub reports the force push and the missing
-      `GitGuardian Security Checks` result (that check runs only on pull
-      requests) as bypassed rule violations.
-   4. Turn "Allow force pushes" off again, and compare the protection with
-      the saved output.
+   Pushing `vX.Y.Z` triggers `.github/workflows/release-image.yml`, which builds
+   the image, gates on Trivy (`CRITICAL,HIGH`, `ignore-unfixed: true`), generates
+   an SPDX SBOM artifact (`release-sbom`), and publishes signed provenance/SBOM
+   attestations and OCI tags (`X.Y.Z`, `X.Y`, `latest`, `sha-<short>`) to
+   `ghcr.io/kcenon/dcmtk-docker`.
+6. **Publish GitHub Release & verify**: create the GitHub Release for `vX.Y.Z`
+   matching `CHANGELOG.md` notes and verify the `Release OCI Image` workflow
+   succeeds.
+7. **Keep `develop` aligned without force pushes**: if `main` receives a
+   release commit (`--merge` or hotfix) that `develop` lacks, open a normal PR
+   from `main` to `develop` (or fast-forward via PR) so `origin/main` remains an
+   ancestor of `origin/develop`. Never modify branch protection rules to allow
+   force pushes or rewrite published history on `develop` or `main`.
 
-   Record the old `develop` SHA in the promotion pull request;
-   after the push it is the only reference to the old history. Rebase open
-   pull requests against `develop` onto the new branch. The push run of Test
-   Isolation runs every suite, because its base is no longer in the fetched
-   history (#134).
+## Downstream immutable pinning contract
+
+Downstream repositories (such as `pacs_system`, `pacs_bridge`, and
+`dicom_viewer`) should pin a published release commit SHA or immutable GHCR
+digest rather than an unmerged feature commit:
+
+- **Git checkout pin**: target an annotated release tag commit on `main` (for
+  example in `pacs_system/validation/dcmtk/lock.json`).
+- **OCI image pin**: reference `ghcr.io/kcenon/dcmtk-docker:vX.Y.Z@sha256:...`
+  verified by `release-image.yml`.
 
 ## Invariants
 
-- `main` is protected and must remain so; releases reach it only through a
-  reviewed promotion, never a direct push.
-- Every release commit on `main` carries `LICENSE`, `VERSION`, and `CHANGELOG.md`
-  in sync.
-- Squash-merge only; the history stays linear.
-- Commit messages, issues, and PRs are in English (documents may be Korean); no
-  AI attribution.
+- `main` and `develop` are protected; direct pushes and force pushes are
+  forbidden on both branches.
+- Every release commit on `main` carries `LICENSE`, `VERSION`, `CHANGELOG.md`,
+  and synchronized README release links.
+- Commit messages, issues, PRs, and code comments use ASCII English; no AI
+  attribution is permitted.
 
-> **Protection status:** `main` is protected (enabled 2026-05-31, issue #82).
-> A pull request is required before merging (0 required approvals, so a solo
-> maintainer is not locked out), and force-pushes and branch deletion are
-> forbidden for everyone, admins included. The other rules are intentionally
-> not enforced against admins (`enforce_admins: false`, mirroring `develop`),
-> so the owner retains an emergency-merge path.
+> **Protection status:** `main` and `develop` require pull requests before
+> merging, enforce `strict: true` (branch must be up to date), and forbid
+> force-pushes and branch deletion.
 >
-> **Required checks (#135):** `develop` and `main` require the same status
-> checks, and a pull request must be up to date before merge (`strict`). They
-> are all checks that the Test Isolation and Host tests workflows report, plus
-> `GitGuardian Security Checks`. `README lint`
-> (Documentation Audit) is not required: it runs only when its paths change,
-> and a required check that never reports blocks the merge. Keep both
-> protections in step with those two workflows. A new job is not enforced until
-> its check is added, and a renamed or removed job blocks every merge until its
-> old name is removed. Inspect the live rules with
-> `gh api repos/kcenon/dcmtk-docker/branches/<branch>/protection` and compare
-> `required_status_checks` with `gh pr checks` on a recent pull request.
+> **Required checks:** `develop` and `main` require all checks from `Test Isolation`
+> and `Host tests`, plus `GitGuardian Security Checks`. `Documentation Audit`,
+> `Static Analysis` (`shellcheck`, `hadolint`, SHA256-verified `actionlint`), and
+> `Release OCI Image` run automatically on their configured triggers. Do not
+> rename or drop existing `Test Isolation` job display `name:` strings without
+> updating branch protection in sync. Inspect live rules with
+> `gh api repos/kcenon/dcmtk-docker/branches/<branch>/protection`.
 
 ## Verifying after a release
 
-The Test Isolation workflow reports its existing check names on every pull
-request to `develop` or `main`, including documentation and version-only
-changes. A first job classifies the changed paths. Each matrix entry and other
-test job still runs, but skips its Docker steps for documentation-only changes.
-A failed path decision fails the dependent checks rather than approving a skip.
-Unknown paths conservatively run the runtime tests; manual dispatch runs them
-all, and so does a push whose previous commit is not in the fetched history,
-such as a branch moved to a commit that does not descend from its old tip.
-Runtime changes, including `pacs.sh`, `env.default`, `patches/`, and Compose
-files, run the usual suites. The check names do not depend on the changed
-paths, so all of them can be required without blocking release metadata PRs
-(#108).
-
-The classifier's host tests cover documentation, runtime, workflow and mixed
-changes, renames, divergent PR bases, push bases missing from the fetched
-history, and invalid commits. `actionlint` validates the workflow expressions.
-These local checks do not substitute for inspecting the actual GitHub Actions
-results on a pull request before merging.
-
 ```bash
-git show main:VERSION          # the new X.Y.Z
-git describe --tags            # vX.Y.Z
-git show main:LICENSE | head   # present
-git rev-parse origin/main origin/develop   # the same SHA after step 7
+git show main:VERSION                       # the new X.Y.Z
+git describe --tags origin/main             # vX.Y.Z
+git show main:LICENSE | head -n 5           # present
+gh issue list --state open                  # milestone issues closed
+gh run list -w "Release OCI Image" -L 1     # completed / success
 ```

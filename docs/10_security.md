@@ -55,16 +55,39 @@ That file:
 
 ## Additional hardening
 
-Even with a peer whitelist, a production deployment should add:
+Container and CI security defaults applied in this repository:
+
+- **Non-root & read-only root filesystems**: All four SCP services
+  (`pacs-server`, `pacs-server-2`, `storescp-receiver`, `mwl-server`) run as
+  `10001:10001` (`pacs`), drop all Linux capabilities (`cap_drop: [ALL]`), set
+  `no-new-privileges:true`, mount `read_only: true` root filesystems with
+  `/tmp:size=64m,nosuid,nodev` tmpfs, and enforce memory/CPU limits.
+  `test-client` keeps only `DAC_OVERRIDE`, `CHOWN`, and `FOWNER` for `./data`
+  ownership restoration via `HOST_UID`/`HOST_GID`.
+- **Restricted template substitution & peer validation**: `scripts/entrypoint.sh`
+  limits `envsubst` to the 11 documented config variables, sets `/tmp/dcmqrscp.cfg`
+  mode to `0600`, and aborts on unexpanded placeholders. `scripts/inject-extra-peers.sh`
+  and `pacs.sh add-peer` reject reserved HostTable names (`all_peers`, `pacs1`,
+  `pacs2`, `test_client`, `store_scp`), duplicates, >16-character AE titles,
+  malformed hosts, and out-of-range ports.
+- **Supply chain & vulnerability scanning**: `Dockerfile` pins
+  `debian:trixie-slim` by digest and applies apt upgrades; CI workflows pin
+  external Actions by 40-character commit SHA and enforce Trivy `CRITICAL`/`HIGH`
+  CVE gates (`ignore-unfixed: true`) with SPDX SBOM generation in both
+  `test-isolation.yml` and `release-image.yml`.
+
+For any deployment beyond an isolated test network, also apply:
 
 - **Network isolation**: Run `dcmqrscp` behind a firewall or on a private
   VLAN. DICOM is not encrypted by default.
 - **TLS**: The image includes DCMTK 3.6.9 with OpenSSL. Enable
-  `docker-compose.tls.yml` for incoming TLS associations on the primary PACS
-  (storage, query, and C-GET). Replace the generated test CA/certificates for
-  production. Outgoing C-MOVE sub-associations remain cleartext in 3.6.9,
-  and `movescu` and `wlmscpfs` have no TLS options. Protect those paths with
-  network isolation or a separately managed secure tunnel.
+  `docker-compose.tls.yml` for incoming mTLS associations (`+tls` / `+cf` / `-rc`
+  with X.509 v3 SAN/KU/EKU certificates and separated `tls-certs` /
+  `tls-client-certs` volumes) on the primary PACS (storage, query, and C-GET).
+  Replace the generated test CA/certificates for production. Outgoing C-MOVE
+  sub-associations remain cleartext in 3.6.9, and `movescu` and `wlmscpfs`
+  have no TLS options. Protect those paths with network isolation or a
+  separately managed secure tunnel.
 - **Audit logging**: Set `LOG_LEVEL=info` (or `debug` during incident
   triage) and forward `dcmqrscp` logs to a central log store. Alert on
   rejected associations.
@@ -73,35 +96,31 @@ Even with a peer whitelist, a production deployment should add:
 
 ## Restricting the published bind address
 
-By default every published DICOM port binds to all host interfaces
-(`0.0.0.0`). Docker programs its own iptables rules for published ports,
-which **bypass host-level firewalls such as `ufw`**, so a port published
-on `0.0.0.0` is reachable from any network the host can see.
+Published DICOM ports bind to loopback (`127.0.0.1`) by default so unauthenticated
+test listeners are not exposed on LAN or public interfaces. Docker programs its
+own iptables rules for published ports, which **bypass host-level firewalls such
+as `ufw`**, so switching `PACS_BIND_ADDR` to `0.0.0.0` makes the stack reachable
+from any network the host can see.
 
 The `PACS_BIND_ADDR` environment variable controls the host interface
 the four published ports bind to:
 
 ```
 ports:
-  - "${PACS_BIND_ADDR:-0.0.0.0}:${PACS1_HOST_PORT:-11112}:${DICOM_PORT:-11112}"
+  - "${PACS_BIND_ADDR:-127.0.0.1}:${PACS1_HOST_PORT:-11112}:${DICOM_PORT:-11112}"
 ```
 
-The default `0.0.0.0` preserves the original behavior (CI and the test
-suite reach the services over the Docker network, not host ports, so the
-default keeps them green). For any deployment that touches a non-isolated
-network, set `PACS_BIND_ADDR` in your `.env` to a single trusted
-interface — typically loopback — and reach the stack through a reverse
-proxy or SSH tunnel:
+Keep the default `127.0.0.1` for local development and reach external hosts via a
+TLS-terminating reverse proxy or SSH tunnel:
 
 ```bash
-# .env: only expose the published ports to the local host
+# Default in env.default / docker-compose.yml: loopback only
 PACS_BIND_ADDR=127.0.0.1
 ```
 
-Combine this with a firewall and/or a TLS-terminating reverse proxy that
-enforces peer identity. Note: a secure-by-default `127.0.0.1` bind is a
-behavior change and is intentionally **not** the shipped default; it is
-tracked separately.
+If an isolated test network requires exposing ports on a non-loopback interface,
+set `PACS_BIND_ADDR` explicitly in `.env` (for example to a private VLAN IP or
+`0.0.0.0`) behind a firewall and/or TLS-terminating reverse proxy.
 
 ### Concurrency is bounded at the network boundary, not per-service
 

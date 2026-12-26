@@ -154,12 +154,12 @@ Compose separates the files with `:`. The Windows `docker`, which Git Bash
 runs, uses `;` instead, so quote the value there:
 `COMPOSE_FILE='docker-compose.yml;docker-compose.tls.yml' ./pacs.sh up`.
 
-While containers of the stack exist, `up`, `reset` and `add-peer` use the
-compose files those containers were started with, also when the stack was
-started with `docker compose -f`, and ahead of `COMPOSE_FILE`. If the
-containers were started with different files, or one of the files is gone,
-the command stops without changing anything. To change overlays, run
-`./pacs.sh down` first.
+While containers of the stack exist, `up`, `reset` and `add-peer` require
+consistent compose files (`strict` lookup of `com.docker.compose.project.config_files`
+labels, ahead of `COMPOSE_FILE`) and stop if containers were started with
+different files or a missing overlay; run `./pacs.sh down` first to switch
+overlays. `./pacs.sh down` and `./pacs.sh clean` preserve matching overlays
+with a `soft` fallback so inconsistent labels never block teardown.
 
 ### Starting Services
 
@@ -209,8 +209,9 @@ docker compose logs --tail 50 pacs-server
 # Status table with health, ports, and AE titles
 ./pacs.sh status
 
-# Manual health check
-./pacs.sh echo localhost 11112
+# Manual health checks (defaults to PACS1_HOST_PORT from .env; 11115 maps to mwl-server)
+./pacs.sh echo
+./pacs.sh echo localhost 11115
 ```
 
 ### Restarting Services
@@ -601,11 +602,16 @@ services remain cleartext. Incoming storage, query, and C-GET associations
 support TLS. In 3.6.9, outgoing C-MOVE sub-associations remain cleartext and
 `movescu` has no TLS options. `wlmscpfs` also has no TLS options.
 
-`scripts/gen-certs.sh` generates a test CA and server/client certificates in
-the shared `tls-certs` volume. These are test credentials, not production
-certificates. `tests/test-tls.sh` requires a successful authenticated C-ECHO
-and refusal of a plaintext association. It skips only when TLS is disabled;
-missing TLS tools or certificates under the overlay fail the test.
+`scripts/gen-certs.sh` generates X.509 v3 test CA, server, and client
+certificates (with SAN, BasicConstraints, and Server/Client EKU). The CA and
+server private keys stay inside the server-only `tls-certs` volume while
+`test-client` mounts only `tls-client-certs` (`ca-cert.pem` and the client
+keypair). These are test credentials, not production certificates.
+`tests/test-tls.sh` checks key isolation, X.509 v3 SAN/EKU, authenticated mTLS
+(`+tls -rc`) C-ECHO/C-STORE/C-FIND/C-GET with PixelData manifest integrity,
+plaintext refusal, and untrusted client certificate refusal. It skips only when
+TLS is disabled; missing TLS tools or certificates under the overlay fail the
+test.
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build --wait
@@ -661,7 +667,7 @@ pacs-server-3:
     - STORESCP_AE_TITLE=STORE_SCP
     - TEST_SCU_AE_TITLE=TEST_SCU
   ports:
-    - "${PACS_BIND_ADDR:-0.0.0.0}:11116:${DICOM_PORT:-11112}"
+    - "${PACS_BIND_ADDR:-127.0.0.1}:11116:${DICOM_PORT:-11112}"
   volumes:
     - pacs3-data:/dicom/db
     - ./config:/etc/dcmtk:ro

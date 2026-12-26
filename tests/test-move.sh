@@ -18,6 +18,7 @@ PACS_PORT="${PACS_PORT:-11112}"
 PACS_AE="${PACS_AE_TITLE:-DCMTK_PACS}"
 MY_AE="${AE_TITLE:-TEST_SCU}"
 STORESCP_HOST="${STORESCP_HOST:-storescp-receiver}"
+STORESCP_PORT="${STORESCP_PORT:-${PACS_PORT}}"
 STORESCP_AE="${STORESCP_AE_TITLE:-STORE_SCP}"
 TEST_DATA_DIR="${TEST_DATA_DIR:-/dicom/testdata}"
 OID_ROOT="${OID_ROOT:-${DEFAULT_OID_ROOT}}"
@@ -33,8 +34,8 @@ print_verbose "RECEIVER_STORAGE_DIR=${RECEIVER_STORAGE_DIR}"
 # Both the source PACS and the storescp-receiver destination must be up
 # before any C-MOVE work. Fail fast with a clear message if either is
 # missing, so this script can be invoked standalone in any order.
-ensure_scp_reachable "source PACS"        "${PACS_HOST}"     "${PACS_PORT}" "${PACS_AE}"     "${MY_AE}" || exit 1
-ensure_scp_reachable "storescp-receiver"  "${STORESCP_HOST}" "${PACS_PORT}" "${STORESCP_AE}" "${MY_AE}" || exit 1
+ensure_scp_reachable "source PACS"        "${PACS_HOST}"     "${PACS_PORT}"     "${PACS_AE}"     "${MY_AE}" || exit 1
+ensure_scp_reachable "storescp-receiver"  "${STORESCP_HOST}" "${STORESCP_PORT}" "${STORESCP_AE}" "${MY_AE}" || exit 1
 
 # ── Ensure PACS has data ──────────────────────────────
 ensure_pacs_data "${PACS_HOST}" "${PACS_PORT}" "${PACS_AE}" "${MY_AE}" "${TEST_DATA_DIR}"
@@ -43,7 +44,7 @@ print_header "C-MOVE Retrieval Tests"
 
 # ── Prerequisite: storescp-receiver reachable ─────────
 TEST_TOTAL=$((TEST_TOTAL + 1))
-if echoscu -aet "${MY_AE}" -aec "${STORESCP_AE}" "${STORESCP_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
+if echoscu -aet "${MY_AE}" -aec "${STORESCP_AE}" "${STORESCP_HOST}" "${STORESCP_PORT}" >/dev/null 2>&1; then
     print_pass "C-MOVE: prerequisite - storescp-receiver is reachable"
     TEST_PASSED=$((TEST_PASSED + 1))
 else
@@ -104,17 +105,21 @@ verify_move_uids  "CR study PAT003 UIDs"           "${CR_STUDY_UID}" "" "${RECEI
 # first so the count check below isolates this case.
 receiver_cleanup_storage "${RECEIVER_STORAGE_DIR}"
 TEST_TOTAL=$((TEST_TOTAL + 1))
+MOVE_RC=0
 MOVE_OUTPUT=$(movescu -v -aet "${MY_AE}" -aec "${PACS_AE}" -aem "${STORESCP_AE}" \
     -S "${PACS_HOST}" "${PACS_PORT}" \
     -k QueryRetrieveLevel=STUDY \
-    -k StudyInstanceUID="${MANIFEST_NONEXISTENT_STUDY_UID}" 2>&1 || true)
+    -k StudyInstanceUID="${MANIFEST_NONEXISTENT_STUDY_UID}" 2>&1) || MOVE_RC=$?
 
-if echo "${MOVE_OUTPUT}" | grep -qi "error\|refused\|abort" 2>/dev/null; then
-    print_fail "C-MOVE: nonexistent study (unexpected error)"
-    TEST_FAILED=$((TEST_FAILED + 1))
-else
+if [ "${MOVE_RC}" -eq 0 ] \
+   && grep -qE "Final Move Response|Move Response:.*\(Success\)" <<<"${MOVE_OUTPUT}" \
+   && ! grep -qiE "error|refused|abort|rejected" <<<"${MOVE_OUTPUT}"; then
     print_pass "C-MOVE: nonexistent study handled gracefully"
     TEST_PASSED=$((TEST_PASSED + 1))
+else
+    print_fail "C-MOVE: nonexistent study (unexpected status rc=${MOVE_RC})"
+    printf '%s\n' "${MOVE_OUTPUT}" | tail -n 10
+    TEST_FAILED=$((TEST_FAILED + 1))
 fi
 sleep "${MOVE_SETTLE_SECONDS}"
 verify_move_count "nonexistent study leaves receiver empty" 0 "${RECEIVER_STORAGE_DIR}" || true
@@ -136,7 +141,7 @@ verify_move_uids  "MR T1 series UIDs"            "${MR_STUDY_UID}"    "${T1_SERI
 
 # ── Test 6: Receiver health after transfers ───────────
 TEST_TOTAL=$((TEST_TOTAL + 1))
-if echoscu -aet "${MY_AE}" -aec "${STORESCP_AE}" "${STORESCP_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
+if echoscu -aet "${MY_AE}" -aec "${STORESCP_AE}" "${STORESCP_HOST}" "${STORESCP_PORT}" >/dev/null 2>&1; then
     print_pass "C-MOVE: storescp-receiver still healthy after transfers"
     TEST_PASSED=$((TEST_PASSED + 1))
 else

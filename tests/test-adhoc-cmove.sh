@@ -21,6 +21,7 @@ PACS_PORT="${PACS_PORT:-11112}"
 PACS_AE="${PACS_AE_TITLE:-DCMTK_PACS}"
 MY_AE="${AE_TITLE:-TEST_SCU}"
 STORESCP_HOST="${STORESCP_HOST:-storescp-receiver}"
+STORESCP_PORT="${STORESCP_PORT:-${PACS_PORT}}"
 TEST_DATA_DIR="${TEST_DATA_DIR:-/dicom/testdata}"
 # Destination AE that must be registered only via EXTRA_PEERS, not the static
 # HostTable. Empty -> skip (default test-all.sh run).
@@ -38,8 +39,8 @@ if [ -z "${ADHOC_DEST_AE}" ]; then
 fi
 
 # ── Preamble: source PACS and the ad-hoc destination reachable ─────
-ensure_scp_reachable "source PACS"  "${PACS_HOST}"     "${PACS_PORT}" "${PACS_AE}"        "${MY_AE}" || exit 1
-ensure_scp_reachable "ad-hoc dest"  "${STORESCP_HOST}" "${PACS_PORT}" "${ADHOC_DEST_AE}"  "${MY_AE}" || exit 1
+ensure_scp_reachable "source PACS"  "${PACS_HOST}"     "${PACS_PORT}"     "${PACS_AE}"        "${MY_AE}" || exit 1
+ensure_scp_reachable "ad-hoc dest"  "${STORESCP_HOST}" "${STORESCP_PORT}" "${ADHOC_DEST_AE}"  "${MY_AE}" || exit 1
 
 # ── Ensure PACS has data to retrieve ──────────────────
 ensure_pacs_data "${PACS_HOST}" "${PACS_PORT}" "${PACS_AE}" "${MY_AE}" "${TEST_DATA_DIR}"

@@ -195,21 +195,13 @@ run_find_test "series in CT study PAT001 (SERIES level)" exact 1 \
 
 # ── Negative Tests ────────────────────────────────────
 
-# Test 9: Nonexistent patient returns 0 results
-TEST_TOTAL=$((TEST_TOTAL + 1))
-NEG_OUTPUT=$(findscu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
-    -S "${PACS_HOST}" "${PACS_PORT}" \
-    -k QueryRetrieveLevel=STUDY \
-    -k PatientID="${MANIFEST_NONEXISTENT_PATIENT_ID}" \
-    -k StudyInstanceUID 2>&1 | tr -d '\0' || true)
-NEG_COUNT=$(count_find_responses "${NEG_OUTPUT}")
-if [ "${NEG_COUNT}" -eq 0 ]; then
-    print_pass "C-FIND: nonexistent patient returns 0 results"
-    TEST_PASSED=$((TEST_PASSED + 1))
-else
-    print_fail "C-FIND: nonexistent patient returns 0 results (got ${NEG_COUNT})"
-    TEST_FAILED=$((TEST_FAILED + 1))
-fi
+# Test 9: Nonexistent patient returns 0 results with final Success (#141).
+run_find_none_test "nonexistent patient returns 0 results" \
+    findscu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
+        -S "${PACS_HOST}" "${PACS_PORT}" \
+        -k QueryRetrieveLevel=STUDY \
+        -k PatientID="${MANIFEST_NONEXISTENT_PATIENT_ID}" \
+        -k StudyInstanceUID || true
 
 # Test 10: SERIES query for an unknown study returns 0 results. The
 # query must also end with a final Success response, so a rejected or

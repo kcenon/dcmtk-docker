@@ -34,7 +34,7 @@ cp env.default .env
 | `WLM_HOST_PORT` | `11115` | Modality Worklist SCP host port |
 | `WLM_STATION_AE` | `MODALITY01` | Scheduled Station AE Title `(0040,0001)` written into the generated worklist items |
 | `TEST_SCU_AE_TITLE` | `TEST_SCU` | Test client AE Title |
-| `PACS_BIND_ADDR` | `0.0.0.0` | Host interface the published ports bind to. Set to e.g. `127.0.0.1` to expose ports only to the local host (see Security Notes) |
+| `PACS_BIND_ADDR` | `127.0.0.1` | Host interface the published ports bind to (loopback by default; set `0.0.0.0` explicitly only on a trusted isolated network; see Security Notes) |
 | `DICOM_PORT` | `11112` | Shared internal DICOM port for both PACS, receiver, worklist, healthchecks, and test-client peers |
 | `DICOM_TRANSFER_SYNTAX` | `uncompressed` | Incoming PACS/receiver preset: `uncompressed`, `jpeg-lossless`, `jpeg-ls-lossless`, or `rle-lossless` |
 | `DICOM_MOVE_TRANSFER_SYNTAX` | `uncompressed` | Separate outgoing C-MOVE preset; see [mixed-data limits](#lossless-transfer-syntax-presets) |

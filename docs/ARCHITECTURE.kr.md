@@ -1,8 +1,8 @@
 ---
 doc_id: "DCM-ARCH-002"
 doc_title: "아키텍처 문서 - dcmtk-docker"
-doc_version: "0.3.0"
-doc_date: "2026-12-21"
+doc_version: "0.4.0"
+doc_date: "2026-12-27"
 doc_status: "Released"
 project: "dcmtk-docker"
 category: "ARCH"
@@ -10,10 +10,10 @@ category: "ARCH"
 
 # 아키텍처 문서 - dcmtk-docker
 
-> **SSOT**: 이 문서는 **dcmtk-docker 아키텍처** (`v0.3.0`)의 단일 진실 공급원(SSOT)입니다.
+> **SSOT**: 이 문서는 **dcmtk-docker 아키텍처** (`v0.4.0`)의 단일 진실 공급원(SSOT)입니다.
 
-> **버전:** 0.3.0
-> **최종 수정일:** 2026-12-21
+> **버전:** 0.4.0
+> **최종 수정일:** 2026-12-27
 > **언어:** [English](ARCHITECTURE.md) | **한국어**
 
 ---
@@ -35,7 +35,7 @@ category: "ARCH"
 
 `dcmtk-docker`는 `debian:trixie-slim`과 DCMTK `3.6.9-*` 기반의 컨테이너화된 결정론적 DICOM 네트워크 통합 테스트 환경입니다. 단일 브리지 네트워크(`dicom-net`)에 5개 Docker Compose 서비스를 배치하여 DIMSE 검증(C-ECHO), 저장(C-STORE), 조회/전송(C-FIND, C-MOVE, C-GET), Modality Worklist(MWL), 무손실 압축 Transfer Syntax, 선택적 TLS 및 AE 화이트리스트 보안 프로필 테스트를 제공합니다.
 
-| 구성 요소 | 기준 사양 (`v0.3.0`) | 기준 파일 |
+| 구성 요소 | 기준 사양 (`v0.4.0`) | 기준 파일 |
 |-----------|----------------------|-----------|
 | 베이스 이미지 | `debian:trixie-slim` (다이제스트 고정) | [`Dockerfile`](../Dockerfile) |
 | DICOM 툴킷 | DCMTK `3.6.9-*` (`apt`, 보안 개정 허용) | [`Dockerfile`](../Dockerfile), [`09_configuration.md`](09_configuration.md) |
@@ -60,14 +60,14 @@ category: "ARCH"
 ### 멀티 스테이지 빌드 파이프라인
 
 1. **`base` 스테이지**: 다이제스트가 고정된 `debian:trixie-slim` 이미지에서 `dcmtk=${DCMTK_PACKAGE_VERSION}`(기본 `3.6.9-*`), `gettext-base`(`envsubst`), `netcat-openbsd`(`nc`), `openssl`을 설치하고 설치된 개정 버전을 `/usr/share/doc/dcmtk/package-version.txt`에 기록합니다. SCU 및 코덱 바이너리(`echoscu`, `storescu`, `findscu`, `movescu`, `getscu`, `storescp`, `wlmscpfs`, `dcmcjpeg`, `dcmcjpls`, `dcmcrle`, `dcmdjpeg`, `dcmdjpls`, `dcmdrle`, `dcmconv`, `dcmdump`, `dump2dcm`, `dcmqridx`)는 Debian 배포판 바이너리를 그대로 사용합니다.
-2. **`pacs-source` 및 `pacs-build` 스테이지**: `deb-src`를 활성화하여 동일한 버전의 Debian `dcmtk` 소스와 `libdcmtk-dev`를 내려받은 뒤 [`patches/build-pacs.sh`](../patches/build-pacs.sh)를 실행합니다. 이 스크립트는 먼저 무패치 배포판 라이브러리에서 [`patches/test-filename-reservation.cc`](../patches/test-filename-reservation.cc)를 실행하여 동시성 파일명 충돌(`allocations=128 reserved=0`)을 재현한 후, [`patches/atomic-store-filenames.patch`](../patches/atomic-store-filenames.patch)(`dcmqrdb/libsrc/dcmqrdbi.cc`의 `open(..., O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)`)를 적용해 OpenSSL과 내장 사전을 포함한 정적 C++17 `dcmqrscp`를 빌드하고 `filename-reservation-test`를 통과시킵니다.
+2. **`pacs-source` 및 `pacs-build` 스테이지**: `deb-src`를 활성화하여 동일한 버전의 Debian `dcmtk` 소스와 `libdcmtk-dev`를 내려받은 뒤 [`patches/build-pacs.sh`](../patches/build-pacs.sh)를 실행합니다. 이 스크립트는 먼저 무패치 배포판 라이브러리에서 [`patches/test-filename-reservation.cc`](../patches/test-filename-reservation.cc)를 실행하여 동시성 파일명 충돌(`allocations=128 reserved=0`)을 재현한 후, [`patches/atomic-store-filenames.patch`](../patches/atomic-store-filenames.patch)(`--fuzz=0`, `fork()` 이후 PID별 재시딩, `EINTR`/`EEXIST` 재시도, `dcmqrdb/libsrc/dcmqrdbi.cc`의 `open(..., O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0640)`)를 적용해 OpenSSL과 내장 사전을 포함한 정적 C++17 `dcmqrscp`를 빌드하고 `filename-reservation-test`(`first_unique=16 mode_ok=128 reserved=128`)를 통과시킵니다.
 3. **최종 런타임 이미지**: 패치된 `/usr/local/bin/dcmqrscp`, 소스 저작권 파일, 패치 파일을 복사하고 비루트 `pacs:pacs`(uid/gid `10001`) 계정을 생성한 뒤 `/dicom` 및 `/etc/dcmtk` 소유권을 부여하고 `USER pacs`로 전환합니다.
 
 ### 엔트리포인트 디스패치 (`scripts/entrypoint.sh`)
 
 | `ROLE` | Compose 서비스 | 실행 바이너리 | 초기화 동작 |
 |--------|----------------|---------------|-------------|
-| `pacs-server` | `pacs-server`, `pacs-server-2` | `/usr/local/bin/dcmqrscp` | Transfer Syntax 프리셋(`+xs`/`+xt`/`+xr`, `-xs`/`-xt`/`-xr`) 파싱, `envsubst`로 `CONFIG_TEMPLATE` 렌더링, `EXTRA_PEERS` 주입, 합성 픽스처 생성 및 `dcmqridx` 색인(`.indexed` 마커 가드), `TLS_ENABLED=true` 시 `--enable-tls` 확인 후 `dcmqrscp` 실행 |
+| `pacs-server` | `pacs-server`, `pacs-server-2` | `/usr/local/bin/dcmqrscp` | Transfer Syntax 프리셋(`+xs`/`+xt`/`+xr`, `-xs`/`-xt`/`-xr`) 파싱, 허용 목록 `envsubst`(`0600`)로 `CONFIG_TEMPLATE` 렌더링, `EXTRA_PEERS` 주입, `pacs-data` 내 `${STORAGE_DIR}/${AE_TITLE}/seed` 시드 생성 및 `.indexed` 서명(`sig=<sha256>`)·0바이트 초기화 마커 처리, `TLS_ENABLED=true` 시 `--enable-tls` 확인 후 `dcmqrscp` 실행 |
 | `storescp` | `storescp-receiver` | `storescp` | 수신 Transfer Syntax 플래그를 설정하고 `storescp --output-directory /dicom/received --sort-on-study-uid prefix --filename-extension .dcm` 실행 |
 | `worklist` | `mwl-server` | `wlmscpfs` | `scripts/generate-worklist.sh`로 `/dicom/worklist/${WLM_AE_TITLE}/` 아래 `.wl` 항목 및 필수 `lockfile`을 생성한 뒤 `wlmscpfs -dfp /dicom/worklist --disable-file-reject` 실행 |
 | `test-client` | `test-client` | `sleep infinity` | 이전 준비 플래그 제거 후 호스트 바인드 `./data`에 합성 테스트 데이터를 생성하고 `/tmp/dcmtk-test-client.ready`를 만든 뒤 `docker compose exec` 대기 |
@@ -77,7 +77,7 @@ category: "ARCH"
 
 ## 5-서비스 네트워크 및 스토리지 토폴로지
 
-모든 서비스는 단일 Docker 브리지 네트워크(`dicom-net`)에 연결되며, 4개 SCP 서비스는 내부적으로 `DICOM_PORT`(기본 `11112`)에서 수신 대기합니다. 호스트 포트는 서비스별로 `11112`–`11115`에 매핑되며 `PACS_BIND_ADDR`(기본 `0.0.0.0`)에 바인딩됩니다.
+모든 서비스는 단일 Docker 브리지 네트워크(`dicom-net`)에 연결되며, 4개 SCP 서비스는 내부적으로 `DICOM_PORT`(기본 `11112`)에서 수신 대기합니다. 호스트 포트는 서비스별로 `11112`–`11115`에 매핑되며 `PACS_BIND_ADDR`(기본 `127.0.0.1`)에 바인딩됩니다.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/docker-network-topology-dark.svg">
@@ -124,27 +124,29 @@ category: "ARCH"
 
 ### 컨테이너 보안 강화
 
-네트워크에 노출되는 4개 SCP 서비스는 모든 Linux capability를 제거(`cap_drop: [ALL]`)하고 권한 상승을 차단(`no-new-privileges:true`)하며, 비루트 `pacs:pacs`(`10001`)로 비특권 포트(`11112 > 1024`)를 수신합니다. 또한 `DICOM_MEM_LIMIT`(`512m`)와 `DICOM_CPUS`(`1.0`)로 자원을 제한합니다. 호스트 포트를 열지 않는 `test-client`만 호스트 바인드 `./data` 쓰기 호환성을 위해 `root`로 실행됩니다.
+네트워크에 노출되는 4개 SCP 서비스 모두 Linux capability를 전부 제거(`cap_drop: [ALL]`)하고 권한 상승을 차단(`no-new-privileges:true`)하며 `/tmp` `tmpfs`와 함께 `read_only: true` 루트 파일시스템으로 실행되고, 비루트 `10001:10001`(`pacs`)로 비특권 포트(`11112 > 1024`)를 수신합니다. 모든 서비스는 `DICOM_MEM_LIMIT`(`512m`)와 `DICOM_CPUS`(`1.0`)로 자원을 제한합니다. 호스트 포트를 열지 않는 `test-client`만 `./data` 쓰기 호환성을 위해 최소 capability(`DAC_OVERRIDE`, `CHOWN`, `FOWNER`)를 유지하고 `HOST_UID`/`HOST_GID` 소유권을 복원합니다.
 
 ### 선택적 Compose 오버레이
 
 | 오버레이 | 목적 | 동작 및 제약 |
 |----------|------|--------------|
-| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | 수신 DICOM TLS 인증 | `scripts/gen-certs.sh`로 자체 서명 테스트 CA/서버/클라이언트 인증서를 `tls-certs` 볼륨에 생성하고, 기본 `pacs-server`만 `+tls` / `+cf`로 기동합니다(`--enable-tls` 미지원 시 즉시 실패). 송신 C-MOVE 서브오퍼레이션, `movescu`, `wlmscpfs`는 DCMTK 3.6.9에서 평문으로 유지됩니다. |
+| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | 수신 DICOM mTLS 인증 | `scripts/gen-certs.sh`로 X.509 v3 테스트 CA/서버/클라이언트 인증서(SAN/KU/EKU)를 생성하며, CA/서버 키는 `tls-certs`에 격리하고 `test-client`에는 `tls-client-certs`(`ca-cert.pem` 및 클라이언트 키쌍)만 마운트합니다. 기본 `pacs-server`만 `+tls` / `+cf` / `-rc`로 기동합니다(`--enable-tls` 또는 `--require-peer-cert` 미지원 시 즉시 실패). 송신 C-MOVE 서브오퍼레이션, `movescu`, `wlmscpfs`는 DCMTK 3.6.9에서 평문으로 유지됩니다. |
 | [`docker-compose.restricted.yml`](../docker-compose.restricted.yml) | Calling AE 화이트리스트 적용 | 양쪽 PACS를 `*-restricted.cfg.template`(`Peers = all_peers`)로 전환하고 Docker DNS 역조회(PTR) 일치를 위해 `container_name`을 고정하며 PACS 헬스체크를 `nc -z`로 변경합니다. `storescp-receiver`와 `mwl-server`는 모든 모드에서 열려 있습니다. |
 
-기존 컨테이너가 실행 중일 때 [`pacs.sh`](../pacs.sh)는 `com.docker.compose.project.config_files` 레이블(`use_stack_compose_files`)을 읽어 `up`, `reset`, `add-peer` 수행 시 활성화된 오버레이를 유지합니다.
+기존 컨테이너가 실행 중일 때 [`pacs.sh`](../pacs.sh)는 `com.docker.compose.project.config_files` 레이블(`resolve_stack_compose_files`)을 읽어 `up`, `reset`, `add-peer`는 `strict` 모드로, `down`과 `clean`은 `soft` 모드로 활성화된 오버레이를 유지해 종료 시 교착 상태 없이 동작합니다.
 
 ---
 
 ## 테스트 데이터 및 CI 검증
 
-- **단일 진실 공급원**: [`scripts/fixture-manifest.sh`](../scripts/fixture-manifest.sh)가 `OID_ROOT`, 환자 정보, Study/Series UID 및 건수(CT 5, MR 6, CR 2 = 총 13개 인스턴스)를 정의하며, `scripts/generate-test-data.sh`와 `scripts/generate-worklist.sh`가 이를 참조합니다.
+- **단일 진실 공급원**: [`scripts/fixture-manifest.sh`](../scripts/fixture-manifest.sh)가 `OID_ROOT`, 환자 정보, Study/Series UID 및 건수(CT 5, MR 6, CR 2 = 총 13개 인스턴스)를 정의하며, `scripts/generate-test-data.sh`(`perl` `pack()` 버퍼 생성)와 `scripts/generate-worklist.sh`가 이를 참조합니다.
 - **합성 PixelData**: [`scripts/pixel-data-profile.sh`](../scripts/pixel-data-profile.sh)는 `conservative`(CT 128x128, MR 128x128, CR 224x224) 및 `realistic`(CT 512x512, MR 256x256, CR 1024x1024) 프로파일을 제공합니다. 생성기는 `ct/`, `mr/`, `cr/` 폴더만 검사해 설정이 같으면 재사용하고 달라지면 자동 재생성합니다.
 - **CI 검증 구조**:
   - [`host-tests.yml`](../.github/workflows/host-tests.yml): `scripts/tests/`의 호스트 Python 단위 테스트 실행
-  - [`doc-audit.yml`](../.github/workflows/doc-audit.yml): `README.md` 및 `README.kr.md` 정책 검사
-  - [`test-isolation.yml`](../.github/workflows/test-isolation.yml): `scripts/ci_runtime_changes.py`로 변경 경로를 분류하고 비기본 포트(`12012`), 동시 저장 복구, PixelData, TLS, 압축 구문, 제한 모드, 동적 C-MOVE 등 격리 매트릭스를 실행합니다.
+  - [`static-analysis.yml`](../.github/workflows/static-analysis.yml): `shellcheck`, `hadolint`, SHA256 검증된 `actionlint` 실행
+  - [`doc-audit.yml`](../.github/workflows/doc-audit.yml): `README.md`, `README.kr.md` 정책 검사 및 다이어그램 검증
+  - [`test-isolation.yml`](../.github/workflows/test-isolation.yml): Trivy CVE 게이트(`CRITICAL,HIGH`) 및 SPDX SBOM을 포함한 공유 이미지를 한 번 빌드한 뒤 `scripts/ci_runtime_changes.py`로 변경 경로를 분류해 비기본 포트(`12012`), 동시/중단 저장 복구, conservative + realistic PixelData(`PIXEL_RANGE_CHECK=true` + C-GET), TLS, 압축 구문, 제한 모드(부정/긍정), 동적 C-MOVE, `scripts/test-negative-verdicts.sh`, 라이브 `./pacs.sh` CLI 검사를 실행합니다.
+  - [`release-image.yml`](../.github/workflows/release-image.yml): `v*` 태그 시 Trivy 게이트, SPDX SBOM 생성 및 GHCR 서명된 OCI 이미지 배포.
 
 ---
 

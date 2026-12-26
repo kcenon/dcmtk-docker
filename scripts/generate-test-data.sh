@@ -103,8 +103,9 @@ GEN_TMPDIR=$(mktemp -d)
 trap 'rm -rf "${GEN_TMPDIR}"' EXIT
 
 # ── Helper: write a deterministic 16-bit MONOCHROME2 pixel buffer ─────
-# A horizontal gradient (constant per column, smooth 0..65535 across cols)
-# is generated once per (rows, cols) and cached in GEN_TMPDIR for reuse.
+# Uses perl-base (present in debian:trixie-slim) for fast binary pack() output
+# while keeping bit-identical pixel buffers across conservative and realistic
+# dimensions (#143).
 # Output: little-endian uint16 raw bytes, total = rows * cols * 2.
 # Args: rows cols outfile
 generate_pixel_data_file() {
@@ -112,174 +113,102 @@ generate_pixel_data_file() {
     local cols="$2"
     local outfile="$3"
 
-    local row_seq=""
-    local x val lo hi
-    for ((x = 0; x < cols; x++)); do
-        if [ "${cols}" -gt 1 ]; then
-            val=$(( x * 65535 / (cols - 1) ))
-        else
-            val=0
-        fi
-        lo=$(( val & 0xFF ))
-        hi=$(( (val >> 8) & 0xFF ))
-        row_seq+=$(printf '\\x%02x\\x%02x' "${lo}" "${hi}")
-    done
-
-    local full_seq=""
-    local y
-    for ((y = 0; y < rows; y++)); do
-        full_seq+="${row_seq}"
-    done
-
-    # Single binary write via printf %b (no xxd / perl dependency required)
-    printf '%b' "${full_seq}" > "${outfile}"
+    perl - "${rows}" "${cols}" "${outfile}" <<'PERL'
+use strict;
+use warnings;
+my ($rows, $cols, $out) = @ARGV;
+my @row = map { $cols > 1 ? int($_ * 65535 / ($cols - 1)) : 0 } (0 .. $cols - 1);
+my $bytes = pack('v*', @row);
+open my $fh, '>:raw', $out or die "open $out: $!";
+print {$fh} ($bytes x $rows);
+close $fh or die "close $out: $!";
+PERL
 }
 
-# ── Helper: encode a 16-bit value as a "\\xLO\\xHI" little-endian hex token
-# Used by per-modality buffer generators to pre-encode unique values once so
-# the per-pixel inner loop can do pure bash string concatenation.
-encode_u16_le_hex() {
-    local val="$1"
-    printf '\\x%02x\\x%02x' "$(( val & 0xFF ))" "$(( (val >> 8) & 0xFF ))"
-}
-
-# ── Helper: encode an int16 (two's-complement) as little-endian hex ──
-encode_i16_le_hex() {
-    local val="$1"
-    if [ "$val" -lt 0 ]; then
-        val=$(( 65536 + val ))
-    fi
-    encode_u16_le_hex "$val"
+# Shared 1D column-banded 16-bit little-endian buffer writer.
+# Args: rows cols outfile value1 [value2 ...]
+write_1d_banded_u16_le() {
+    local rows="$1" cols="$2" outfile="$3"
+    shift 3
+    perl - "${rows}" "${cols}" "${outfile}" "$@" <<'PERL'
+use strict;
+use warnings;
+my ($rows, $cols, $out, @vals) = @ARGV;
+my @u16 = map { $_ & 0xFFFF } @vals;
+my $n = scalar(@u16);
+my @row = map {
+    my $b = int($_ * $n / $cols);
+    $b = $#u16 if $b > $#u16;
+    $u16[$b];
+} (0 .. $cols - 1);
+my $bytes = pack('v*', @row);
+open my $fh, '>:raw', $out or die "open $out: $!";
+print {$fh} ($bytes x $rows);
+close $fh or die "close $out: $!";
+PERL
 }
 
 # ── CT 7-band signed Hounsfield Unit pattern ────────
 # Vertical bands of HU values from air to bone. Two's-complement int16 encoding.
 # Pattern: air(-1000) -> fat(-100) -> soft(40) -> muscle(60) -> liver(100)
-#          -> contrast(600) -> bone(1000). One-band-per-column-range, identical
-# row-to-row, so the row sequence is built once and repeated.
-# The stored values are the HU values themselves (identity Rescale, see below).
+#          -> contrast(600) -> bone(1000). The stored values are the HU values
+# themselves (identity Rescale, see below).
 generate_ct_buffer() {
-    local rows="$1" cols="$2" outfile="$3"
-    local hu_values=(-1000 -100 40 60 100 600 1000)
-    local n_bands=${#hu_values[@]}
-
-    local -a band_hex
-    local i
-    for ((i = 0; i < n_bands; i++)); do
-        band_hex[i]=$(encode_i16_le_hex "${hu_values[i]}")
-    done
-
-    local row_seq="" x band
-    for ((x = 0; x < cols; x++)); do
-        band=$(( x * n_bands / cols ))
-        [ "$band" -ge "$n_bands" ] && band=$((n_bands - 1))
-        row_seq+="${band_hex[band]}"
-    done
-
-    local full_seq="" y
-    for ((y = 0; y < rows; y++)); do
-        full_seq+="${row_seq}"
-    done
-
-    printf '%b' "${full_seq}" > "${outfile}"
+    write_1d_banded_u16_le "$1" "$2" "$3" -1000 -100 40 60 100 600 1000
 }
 
 # ── MR 4-band intensity pattern (12-bit unsigned) ────
 # CSF(256) -> gray-matter(1024) -> white-matter(2400) -> fat(3800).
-# 1D pattern, same per-row build-and-repeat strategy as CT.
 generate_mr_buffer() {
-    local rows="$1" cols="$2" outfile="$3"
-    local mr_values=(256 1024 2400 3800)
-    local n_bands=${#mr_values[@]}
-
-    local -a band_hex
-    local i
-    for ((i = 0; i < n_bands; i++)); do
-        band_hex[i]=$(encode_u16_le_hex "${mr_values[i]}")
-    done
-
-    local row_seq="" x band
-    for ((x = 0; x < cols; x++)); do
-        band=$(( x * n_bands / cols ))
-        [ "$band" -ge "$n_bands" ] && band=$((n_bands - 1))
-        row_seq+="${band_hex[band]}"
-    done
-
-    local full_seq="" y
-    for ((y = 0; y < rows; y++)); do
-        full_seq+="${row_seq}"
-    done
-
-    printf '%b' "${full_seq}" > "${outfile}"
+    write_1d_banded_u16_le "$1" "$2" "$3" 256 1024 2400 3800
 }
 
 # ── CR chest-silhouette pattern (14-bit unsigned, 2D) ─
 # Background ellipse silhouette with two narrow lung-field stripes and a
-# central spine stripe. Inner loop is pure bash concat over a 4-entry hex
-# lookup so a 224x224 CR buffer stays under ~500 ms on a typical CI runner.
-# Escape hatch: switch to perl-base if this becomes a CI bottleneck (the
-# slim image already has perl-base available — see #13 Performance section).
+# central spine stripe (perl integer math keeps exact Bash integer parity).
 generate_cr_buffer() {
     local rows="$1" cols="$2" outfile="$3"
-    local v_bg=500 v_thorax=8000 v_lung=1500 v_spine=15000
+    perl - "${rows}" "${cols}" "${outfile}" <<'PERL'
+use strict;
+use warnings;
+use integer;
+my ($rows, $cols, $out) = @ARGV;
+my ($h_bg, $h_thorax, $h_lung, $h_spine) = map { pack('v', $_) } (500, 8000, 1500, 15000);
+my $cx = $cols / 2;
+my $cy = $rows / 2;
+my $rx = ($cols * 2) / 5; $rx = 1 if $rx < 1;
+my $ry = ($rows * 9) / 20; $ry = 1 if $ry < 1;
+my $rx_sq = $rx * $rx;
+my $ry_sq = $ry * $ry;
+my $lung_l = ($cols * 30) / 100;
+my $lung_r = ($cols * 70) / 100;
+my $lung_hw = $cols / 50; $lung_hw = 1 if $lung_hw < 1;
+my $spine_hw = $cols / 100; $spine_hw = 1 if $spine_hw < 1;
 
-    local hex_bg hex_thorax hex_lung hex_spine
-    hex_bg=$(encode_u16_le_hex "$v_bg")
-    hex_thorax=$(encode_u16_le_hex "$v_thorax")
-    hex_lung=$(encode_u16_le_hex "$v_lung")
-    hex_spine=$(encode_u16_le_hex "$v_spine")
-
-    local cx=$(( cols / 2 ))
-    local cy=$(( rows / 2 ))
-    local rx=$(( (cols * 2) / 5 ))
-    local ry=$(( (rows * 9) / 20 ))
-    [ "$rx" -lt 1 ] && rx=1
-    [ "$ry" -lt 1 ] && ry=1
-    local rx_sq=$(( rx * rx ))
-    local ry_sq=$(( ry * ry ))
-
-    local lung_l=$(( cols * 30 / 100 ))
-    local lung_r=$(( cols * 70 / 100 ))
-    local lung_hw=$(( cols / 50 ))
-    [ "$lung_hw" -lt 1 ] && lung_hw=1
-
-    local spine_hw=$(( cols / 100 ))
-    [ "$spine_hw" -lt 1 ] && spine_hw=1
-
-    local full_seq="" y x dy dy_sq term dx dx_sq
-    for ((y = 0; y < rows; y++)); do
-        dy=$(( y - cy ))
-        dy_sq=$(( dy * dy ))
-        if [ "$dy_sq" -ge "$ry_sq" ]; then
-            term=-1
-        else
-            term=$(( rx_sq - (dy_sq * rx_sq) / ry_sq ))
-        fi
-
-        for ((x = 0; x < cols; x++)); do
-            # Spine stripe overrides everything (full-height central column).
-            if (( x >= cx - spine_hw && x <= cx + spine_hw )); then
-                full_seq+="${hex_spine}"
-                continue
-            fi
-
-            dx=$(( x - cx ))
-            dx_sq=$(( dx * dx ))
-
-            if (( term >= 0 )) && (( dx_sq <= term )); then
-                if (( (x >= lung_l - lung_hw && x <= lung_l + lung_hw) || \
-                      (x >= lung_r - lung_hw && x <= lung_r + lung_hw) )); then
-                    full_seq+="${hex_lung}"
-                else
-                    full_seq+="${hex_thorax}"
-                fi
-            else
-                full_seq+="${hex_bg}"
-            fi
-        done
-    done
-
-    printf '%b' "${full_seq}" > "${outfile}"
+open my $fh, '>:raw', $out or die "open $out: $!";
+for my $y (0 .. $rows - 1) {
+    my $dy = $y - $cy;
+    my $dy_sq = $dy * $dy;
+    my $term = ($dy_sq >= $ry_sq) ? -1 : ($rx_sq - ($dy_sq * $rx_sq) / $ry_sq);
+    my $row = '';
+    for my $x (0 .. $cols - 1) {
+        if ($x >= $cx - $spine_hw && $x <= $cx + $spine_hw) {
+            $row .= $h_spine;
+        } elsif ($term >= 0 && (($x - $cx) * ($x - $cx)) <= $term) {
+            if (($x >= $lung_l - $lung_hw && $x <= $lung_l + $lung_hw) ||
+                ($x >= $lung_r - $lung_hw && $x <= $lung_r + $lung_hw)) {
+                $row .= $h_lung;
+            } else {
+                $row .= $h_thorax;
+            }
+        } else {
+            $row .= $h_bg;
+        }
+    }
+    print {$fh} $row;
+}
+close $fh or die "close $out: $!";
+PERL
 }
 
 # ── Helper: create a DICOM file from attributes ─────
@@ -304,7 +233,8 @@ create_dicom() {
     local series_desc="${15}"
     local instance_number="${16}"
 
-    local dump_file="${GEN_TMPDIR}/$(basename "${output_file}" .dcm).txt"
+    local dump_file
+    dump_file="${GEN_TMPDIR}/$(basename "${output_file}" .dcm).txt"
 
     cat > "${dump_file}" << DUMP
 # DICOM dump file - generated by generate-test-data.sh
@@ -515,6 +445,12 @@ for i in $(seq 1 "${MANIFEST_CR_COUNT}"); do
 done
 
 # ── Summary ──────────────────────────────────────────
+if [ "$(id -u)" -eq 0 ] \
+   && [[ "${HOST_UID:-}" =~ ^[0-9]+$ ]] \
+   && [[ "${HOST_GID:-}" =~ ^[0-9]+$ ]]; then
+    chown -R "${HOST_UID}:${HOST_GID}" "${OUTPUT_DIR}/ct" "${OUTPUT_DIR}/mr" "${OUTPUT_DIR}/cr"
+fi
+
 TOTAL=$(find "${OUTPUT_DIR}/ct" "${OUTPUT_DIR}/mr" "${OUTPUT_DIR}/cr" -name "*.dcm" | wc -l)
 echo "[generate-test-data] Generation complete: ${TOTAL} DICOM files"
 echo "[generate-test-data] CT: $(find "${OUTPUT_DIR}/ct" -name "*.dcm" | wc -l) files"

@@ -2,7 +2,8 @@
 set -euo pipefail
 
 # C-STORE Test
-# Tests storing DICOM files to PACS servers and verifies via C-FIND.
+# Tests storing DICOM files to primary and secondary PACS servers and verifies
+# exact study and instance counts via C-FIND.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/test-helpers.sh"
@@ -12,16 +13,14 @@ PACS_HOST="${PACS_HOST:-pacs-server}"
 PACS_PORT="${PACS_PORT:-11112}"
 PACS_AE="${PACS_AE_TITLE:-DCMTK_PACS}"
 PACS2_HOST="${PACS2_HOST:-pacs-server-2}"
+PACS2_PORT="${PACS2_PORT:-${PACS_PORT}}"
 PACS2_AE="${PACS2_AE_TITLE:-DCMTK_PAC2}"
 MY_AE="${AE_TITLE:-TEST_SCU}"
 TEST_DATA_DIR="${TEST_DATA_DIR:-/dicom/testdata}"
 
 # ── Preamble: verify required SCPs are reachable ──────
-# Fail fast with a clear message if the environment is not ready, so the
-# script can be invoked standalone (in any order) instead of assuming a
-# previous test has already validated connectivity.
-ensure_scp_reachable "primary PACS"   "${PACS_HOST}"  "${PACS_PORT}" "${PACS_AE}"  "${MY_AE}" || exit 1
-ensure_scp_reachable "secondary PACS" "${PACS2_HOST}" "${PACS_PORT}" "${PACS2_AE}" "${MY_AE}" || exit 1
+ensure_scp_reachable "primary PACS"   "${PACS_HOST}"  "${PACS_PORT}"  "${PACS_AE}"  "${MY_AE}" || exit 1
+ensure_scp_reachable "secondary PACS" "${PACS2_HOST}" "${PACS2_PORT}" "${PACS2_AE}" "${MY_AE}" || exit 1
 
 # ── Ensure test data exists ───────────────────────────
 if [ ! -d "${TEST_DATA_DIR}/ct" ] || [ "$(find "${TEST_DATA_DIR}" -name '*.dcm' 2>/dev/null | wc -l)" -eq 0 ]; then
@@ -35,13 +34,8 @@ if [ ! -d "${TEST_DATA_DIR}/ct" ] || [ "$(find "${TEST_DATA_DIR}" -name '*.dcm' 
 fi
 
 # ── Require both PACS to start empty (verification-only) ─────
-# Destructive cleanup of PACS storage runs on the host before this script
-# is invoked inside test-client (see `pacs.sh` and the test-isolation
-# workflow). Here we only verify the precondition: any leftover studies
-# would let the >= 3 study-count check below pass trivially on the second
-# run and mask regressions in the storescu -> dcmqrscp ingest path.
-ensure_clean_pacs "${PACS_HOST}"  "${PACS_PORT}" "${PACS_AE}"  "${MY_AE}" || exit 1
-ensure_clean_pacs "${PACS2_HOST}" "${PACS_PORT}" "${PACS2_AE}" "${MY_AE}" || exit 1
+ensure_clean_pacs "${PACS_HOST}"  "${PACS_PORT}"  "${PACS_AE}"  "${MY_AE}" || exit 1
+ensure_clean_pacs "${PACS2_HOST}" "${PACS2_PORT}" "${PACS2_AE}" "${MY_AE}" || exit 1
 
 CT_COUNT=$(find "${TEST_DATA_DIR}/ct" -name "*.dcm" 2>/dev/null | wc -l)
 MR_COUNT=$(find "${TEST_DATA_DIR}/mr" -name "*.dcm" 2>/dev/null | wc -l)
@@ -82,23 +76,68 @@ run_test "all CR images (${CR_COUNT} files) to pacs-server" "C-STORE" \
 # Test 5: Store to secondary PACS
 run_test "CT images to pacs-server-2 (${PACS2_AE})" "C-STORE" \
     storescu -aet "${MY_AE}" -aec "${PACS2_AE}" \
-        +sd +r "${PACS2_HOST}" "${PACS_PORT}" "${TEST_DATA_DIR}/ct/" || true
+        +sd +r "${PACS2_HOST}" "${PACS2_PORT}" "${TEST_DATA_DIR}/ct/" || true
 
-# Test 6: Verify stored data via C-FIND
+# Test 6: Verify primary PACS exact study and instance counts via C-FIND
 TEST_TOTAL=$((TEST_TOTAL + 1))
+FIND_RC=0
 FIND_OUTPUT=$(findscu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
     -S "${PACS_HOST}" "${PACS_PORT}" \
     -k QueryRetrieveLevel=STUDY \
     -k PatientName="*" \
-    -k StudyInstanceUID 2>&1 | tr -d '\0' || true)
-
+    -k StudyInstanceUID 2>&1 | tr -d '\0') || FIND_RC=$?
 STUDY_COUNT=$(count_find_responses "${FIND_OUTPUT}")
-if [ "${STUDY_COUNT}" -ge "${MANIFEST_STUDY_COUNT}" ]; then
-    print_pass "C-STORE: verification via C-FIND (found ${STUDY_COUNT} studies, expected >= ${MANIFEST_STUDY_COUNT})"
-    print_verbose "Stored ${TOTAL_FILES} files across ${MANIFEST_STUDY_COUNT} studies"
+
+INST_COUNT=0
+INST_OK=true
+while IFS=':' read -r q_study q_series; do
+    pair_rc=0
+    pair_out=$(findscu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
+        -S "${PACS_HOST}" "${PACS_PORT}" \
+        -k QueryRetrieveLevel=IMAGE \
+        -k StudyInstanceUID="${q_study}" \
+        -k SeriesInstanceUID="${q_series}" \
+        -k SOPInstanceUID 2>&1 | tr -d '\0') || pair_rc=$?
+    pair_matches=$(count_find_responses "${pair_out}")
+    INST_COUNT=$((INST_COUNT + pair_matches))
+    if [ "${pair_rc}" -ne 0 ] || ! grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${pair_out}"; then
+        INST_OK=false
+    fi
+done <<EOF
+${MANIFEST_CT_STUDY_UID}:${MANIFEST_CT_SERIES_UID}
+${MANIFEST_MR_STUDY_UID}:${MANIFEST_MR_T1_SERIES_UID}
+${MANIFEST_MR_STUDY_UID}:${MANIFEST_MR_T2_SERIES_UID}
+${MANIFEST_CR_STUDY_UID}:${MANIFEST_CR_SERIES_UID}
+EOF
+
+if [ "${FIND_RC}" -eq 0 ] && [ "${INST_OK}" = true ] \
+   && grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${FIND_OUTPUT}" \
+   && [ "${STUDY_COUNT}" -eq "${MANIFEST_STUDY_COUNT}" ] \
+   && [ "${INST_COUNT}" -eq "${MANIFEST_TOTAL_COUNT}" ]; then
+    print_pass "C-STORE: primary PACS verified via C-FIND (${STUDY_COUNT} studies, ${INST_COUNT} instances)"
     TEST_PASSED=$((TEST_PASSED + 1))
 else
-    print_fail "C-STORE: verification via C-FIND (found ${STUDY_COUNT} studies, expected >= ${MANIFEST_STUDY_COUNT})"
+    print_fail "C-STORE: primary PACS verification (studies=${STUDY_COUNT}/${MANIFEST_STUDY_COUNT}, instances=${INST_COUNT}/${MANIFEST_TOTAL_COUNT}, rc=${FIND_RC}, inst_ok=${INST_OK})"
+    TEST_FAILED=$((TEST_FAILED + 1))
+fi
+
+# Test 7: Verify secondary PACS indexed CT instances via C-FIND
+TEST_TOTAL=$((TEST_TOTAL + 1))
+PACS2_RC=0
+PACS2_OUT=$(findscu -v -aet "${MY_AE}" -aec "${PACS2_AE}" \
+    -S "${PACS2_HOST}" "${PACS2_PORT}" \
+    -k QueryRetrieveLevel=IMAGE \
+    -k StudyInstanceUID="${MANIFEST_CT_STUDY_UID}" \
+    -k SeriesInstanceUID="${MANIFEST_CT_SERIES_UID}" \
+    -k SOPInstanceUID 2>&1 | tr -d '\0') || PACS2_RC=$?
+PACS2_COUNT=$(count_find_responses "${PACS2_OUT}")
+if [ "${PACS2_RC}" -eq 0 ] \
+   && grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${PACS2_OUT}" \
+   && [ "${PACS2_COUNT}" -eq "${MANIFEST_CT_COUNT}" ]; then
+    print_pass "C-STORE: secondary PACS verified via C-FIND (${PACS2_COUNT} CT instances)"
+    TEST_PASSED=$((TEST_PASSED + 1))
+else
+    print_fail "C-STORE: secondary PACS verification (CT instances=${PACS2_COUNT}/${MANIFEST_CT_COUNT}, rc=${PACS2_RC})"
     TEST_FAILED=$((TEST_FAILED + 1))
 fi
 

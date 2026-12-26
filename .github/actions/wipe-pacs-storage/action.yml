@@ -1,0 +1,30 @@
+name: Wipe PACS storage
+description: Clear PACS storage volumes, preserve .indexed marker, and wait for healthy PACS
+runs:
+  using: composite
+  steps:
+    - name: Wipe PACS storage on the host and restart
+      shell: bash
+      run: |
+        for svc in pacs-server pacs-server-2; do
+          docker compose exec -T "$svc" sh -c '
+            find /dicom/db -mindepth 1 -delete 2>/dev/null || true
+            mkdir -p "/dicom/db/${AE_TITLE}"
+            touch "/dicom/db/${AE_TITLE}/.indexed"
+          '
+        done
+        docker compose restart pacs-server pacs-server-2
+        for svc in pacs-server pacs-server-2; do
+          status="starting"
+          for i in $(seq 1 60); do
+            cid=$(docker compose ps -q "$svc")
+            status=$(docker inspect -f '{{.State.Health.Status}}' "$cid" 2>/dev/null || echo "starting")
+            if [ "$status" = "healthy" ]; then
+              echo "$svc healthy after cleanup"
+              break
+            fi
+            echo "waiting for $svc after cleanup (attempt $i/60)"
+            sleep 2
+          done
+          test "$status" = healthy
+        done

@@ -1,11 +1,12 @@
 # DCMTK PACS 테스트 환경
 
-**Status: active** | **최신 릴리스:** [v0.3.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.3.0) ([변경 이력](CHANGELOG.md))
+**Status: active** | **최신 릴리스:** [v0.4.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.4.0) ([변경 이력](CHANGELOG.md))
 
 **언어:** [English](README.md) | **한국어**
 
 [![Test Isolation](https://github.com/kcenon/dcmtk-docker/actions/workflows/test-isolation.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/test-isolation.yml)
 [![Host tests](https://github.com/kcenon/dcmtk-docker/actions/workflows/host-tests.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/host-tests.yml)
+[![Static Analysis](https://github.com/kcenon/dcmtk-docker/actions/workflows/static-analysis.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/static-analysis.yml)
 [![Documentation Audit](https://github.com/kcenon/dcmtk-docker/actions/workflows/doc-audit.yml/badge.svg)](https://github.com/kcenon/dcmtk-docker/actions/workflows/doc-audit.yml)
 
 ## 개요
@@ -82,12 +83,12 @@ DCMTK `dcmqrscp` 기반의 클래식 DIMSE 테스트 PACS이며, 기본적으로
 | C-GET (직접 수신) | ✅ | `getscu`로 CT/MR/CR 스터디 수신 후 건수, UID, 메타데이터, PixelData 비교 |
 | 비압축 Transfer Syntax | ✅ | Implicit VR LE, Explicit VR LE, Explicit VR BE |
 | AE Title 접근 제어 | ✅ | 선택적 제한(화이트리스트) 프로필 제공 |
-| 비루트 컨테이너 | ✅ | 네트워크 노출 SCP 서비스는 비특권 `pacs` 사용자(`10001`)로 실행 (`test-client`만 `./data` 쓰기용 루트) |
+| 비루트 / 읽기 전용 SCP | ✅ | 4개 SCP 모두 비특권 `pacs`(`10001`) 사용자 및 `read_only: true`(`/tmp` tmpfs)로 실행 (`test-client`만 `./data` 호스트 UID/GID 유지) |
 | 무손실 압축 Transfer Syntax | ✅ | `DICOM_TRANSFER_SYNTAX`로 JPEG Lossless, JPEG-LS Lossless, RLE 지원 (JPEG 2000 코덱 없음) |
 | DICOMweb (WADO-RS / QIDO-RS / STOW-RS) | ❌ | DCMTK 미지원 기능 |
 | Modality Worklist (MWL) | ✅ | `wlmscpfs`(`mwl-server`)로 제공 (`findscu -W`로 조회) |
 | MPPS / Storage Commitment | ❌ | DCMTK에 해당 SCP 없음 — Orthanc / dcm4chee 사용 |
-| TLS 보안 전송 | ✅ | TLS 오버레이는 OpenSSL 링크 DCMTK 3.6.9로 기본 PACS 수신 TLS 제공 (송신 C-MOVE, `movescu`, `wlmscpfs`는 평문) |
+| TLS 보안 전송 | ✅ | X.509 v3 SAN/EKU, 키 격리, `-rc` 상호 TLS 및 C-ECHO/STORE/FIND/GET·평문/미인증 CA 차단 CI 검증 (송신 C-MOVE, `movescu`, `wlmscpfs`는 평문) |
 
 DICOMweb, MPPS, Storage Commitment 워크플로는 [Orthanc](https://www.orthanc-server.com/) 또는
 [dcm4chee-arc-light](https://github.com/dcm4che/dcm4chee-arc-light)를 사용하세요.
@@ -125,7 +126,8 @@ DICOMweb, MPPS, Storage Commitment 워크플로는 [Orthanc](https://www.orthanc
 기본 구성은 격리된 테스트 네트워크 전용이며 **운영 환경에 적합하지 않습니다**:
 
 - 양쪽 PACS 서버는 모든 Calling AE Title(`ANY` Peers) 연결을 허용합니다.
-- `PACS_BIND_ADDR`를 지정하지 않으면 게시 포트가 모든 호스트 인터페이스(`0.0.0.0`)에 바인딩됩니다.
+- 게시 포트는 기본적으로 루프백(`127.0.0.1`, `PACS_BIND_ADDR`)에만 바인딩됩니다.
+  `PACS_BIND_ADDR=0.0.0.0`을 설정하면 모든 인터페이스에 노출되며 `ufw` 같은 호스트 방화벽을 우회합니다.
 - 제한 프로필(`docker-compose.restricted.yml`)은 두 PACS 서버에만 AE 화이트리스트를 적용하며,
   `storescp-receiver`와 `mwl-server`는 모든 모드에서 호출자를 제한하지 않습니다.
 
