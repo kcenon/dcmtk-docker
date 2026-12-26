@@ -13,7 +13,7 @@ PORT="${TLS_RUNTIME_PORT:-21114}"
     print_fail 'TLS runtime port must be an integer from 1024 to 65535'
     exit 1
 }
-WORK=$(mktemp -d /tmp/tls-runtime-XXXXXX)
+WORK=$(mktemp -d "${TLS_EVIDENCE_DIR:-/tmp}/tls-runtime-XXXXXX")
 SCP_PID=''
 cleanup() {
     local rc=$?
@@ -49,12 +49,12 @@ fi
 CERT="${WORK}/certs"
 mkdir "${WORK}/received"
 storescp -v +tls "${CERT}/server-key.pem" "${CERT}/server-cert.pem" \
-    +cf "${CERT}/ca-cert.pem" -aet TLS_RUNTIME_SCP \
+    +cf "${CERT}/ca-cert.pem" -rc -aet TLS_RUNTIME_SCP \
     -od "${WORK}/received" --filename-extension .dcm "$PORT" \
     > "${WORK}/server.log" 2>&1 &
 SCP_PID=$!
 TLS_ARGS=(+tls "${CERT}/client-key.pem" "${CERT}/client-cert.pem"
-    +cf "${CERT}/ca-cert.pem" -aet TLS_RUNTIME_SCU -aec TLS_RUNTIME_SCP)
+    +cf "${CERT}/ca-cert.pem" -rc -aet TLS_RUNTIME_SCU -aec TLS_RUNTIME_SCP)
 ready=false
 for attempt in {1..10}; do
     kill -0 "$SCP_PID" 2>/dev/null || break
@@ -92,10 +92,24 @@ if [ "$plain_rc" -eq 0 ] || [ "$plain_rc" -eq 124 ] || [ "$plain_rc" -eq 137 ]; 
     print_fail "TLS runtime: plaintext was accepted or timed out (rc=${plain_rc})"
     exit 1
 fi
+mkdir -p "${WORK}/rogue"
+openssl req -x509 -newkey rsa:2048 -nodes \
+    -keyout "${WORK}/rogue/key.pem" -out "${WORK}/rogue/cert.pem" \
+    -days 1 -subj "/CN=rogue-runtime-scu" 2>/dev/null
+rogue_rc=0
+timeout 10 echoscu -to 3 \
+    +tls "${WORK}/rogue/key.pem" "${WORK}/rogue/cert.pem" \
+    +cf "${CERT}/ca-cert.pem" -rc \
+    -aet TLS_RUNTIME_SCU -aec TLS_RUNTIME_SCP \
+    127.0.0.1 "$PORT" > "${WORK}/rogue.log" 2>&1 || rogue_rc=$?
+if [ "$rogue_rc" -eq 0 ] || [ "$rogue_rc" -eq 124 ] || [ "$rogue_rc" -eq 137 ]; then
+    print_fail "TLS runtime: untrusted client certificate was accepted or timed out (rc=${rogue_rc})"
+    exit 1
+fi
 # The negative result counts only while our listener remains alive and healthy.
 kill -0 "$SCP_PID"
 timeout 10 echoscu -to 3 "${TLS_ARGS[@]}" 127.0.0.1 "$PORT" \
     > "${WORK}/after-plaintext.log" 2>&1
 TEST_TOTAL=$((TEST_TOTAL + 1)); TEST_PASSED=$((TEST_PASSED + 1))
-print_pass 'TLS runtime: plaintext is refused and the TLS listener remains healthy'
+print_pass 'TLS runtime: plaintext and untrusted certs are refused and the TLS listener remains healthy'
 print_summary 'TLS Runtime'

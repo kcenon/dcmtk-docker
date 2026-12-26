@@ -17,6 +17,8 @@ DAYS="${TLS_CERT_DAYS:-365}"
 SAN="${TLS_SERVER_SAN:-DNS:pacs-server,DNS:pacs-server-2,DNS:storescp-receiver,DNS:localhost,IP:127.0.0.1}"
 
 mkdir -p "${SERVER_DIR}" "${CLIENT_DIR}"
+exec 9>"${SERVER_DIR}/.gen-certs.lock"
+flock 9
 
 has_server_material() {
     [ -s "${SERVER_DIR}/ca-cert.pem" ] \
@@ -37,6 +39,7 @@ has_client_material() {
 if has_server_material && has_client_material; then
     if [ "${CLIENT_DIR}" = "${SERVER_DIR}" ] \
        || { [ ! -e "${CLIENT_DIR}/ca-key.pem" ] && [ ! -e "${CLIENT_DIR}/server-key.pem" ]; }; then
+        chmod 0640 "${CLIENT_DIR}/client-key.pem" 2>/dev/null || true
         echo "[gen-certs] certificates already present in ${SERVER_DIR} and ${CLIENT_DIR}, skipping."
         exit 0
     fi
@@ -98,7 +101,8 @@ openssl x509 -req -in "${TMPEXT}/client.csr" \
     -extfile "${TMPEXT}/client.ext" \
     -out "${CLIENT_DIR}/client-cert.pem" -days "${DAYS}" 2>/dev/null
 
-chmod 0600 "${SERVER_DIR}/ca-key.pem" "${SERVER_DIR}/server-key.pem" "${CLIENT_DIR}/client-key.pem"
+chmod 0600 "${SERVER_DIR}/ca-key.pem" "${SERVER_DIR}/server-key.pem"
+chmod 0640 "${CLIENT_DIR}/client-key.pem"
 chmod 0644 "${SERVER_DIR}/ca-cert.pem" "${SERVER_DIR}/server-cert.pem" "${CLIENT_DIR}/client-cert.pem"
 
 if [ "${CLIENT_DIR}" != "${SERVER_DIR}" ]; then

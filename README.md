@@ -88,13 +88,13 @@ uncompressed data by default and opt-in lossless compressed transfer syntaxes.
 | C-GET (Retrieve) | ✅ | `getscu` retrieves CT/MR/CR studies into fresh scratch directories; tests compare exact counts, SOP UIDs, metadata and full PixelData |
 | Uncompressed transfer syntaxes | ✅ | Implicit VR LE, Explicit VR LE, Explicit VR BE |
 | AE-title access control | ✅ | Opt-in restricted (whitelist) profile |
-| Non-root & read-only SCPs | ✅ | All four SCPs run as `pacs` (`10001`) with `cap_drop: [ALL]` and `read_only: true` (`/tmp` tmpfs) (`test-client` keeps host `./data` UID/GID write permissions) |
+| Non-root & read-only containers | ✅ | All five services (`pacs-server`, `pacs-server-2`, `storescp-receiver`, `mwl-server`, `test-client`) run non-root (`HOST_UID`/`HOST_GID` on `test-client`), drop `ALL` capabilities, and mount `read_only: true` (`/tmp` tmpfs) |
 | Lossless compressed transfer syntaxes | ✅ | Opt-in `DICOM_TRANSFER_SYNTAX` presets for JPEG Lossless, JPEG-LS Lossless, and RLE; CI verifies negotiated C-STORE, compressed C-MOVE and decoded PixelData. No JPEG 2000 codec |
 | DICOMweb (WADO-RS / QIDO-RS / STOW-RS) | ❌ | Not a DCMTK feature |
 | Modality Worklist (MWL) | ✅ | Served by `wlmscpfs` (`mwl-server`); query with `findscu -W` |
 | MPPS | ❌ | DCMTK ships no MPPS SCP — use Orthanc / dcm4chee |
 | Storage Commitment | ❌ | DCMTK ships no Storage-Commitment SCP — use dcm4chee |
-| TLS / secure transport | ✅ | The TLS overlay enforces mTLS (`+tls` / `+cf` / `-rc`) with X.509 v3 SAN/EKU and key separation; CI verifies secure C-ECHO/C-STORE/C-FIND/C-GET and plaintext/rogue-CA rejection |
+| TLS / secure transport | ✅ | The TLS overlay enforces mTLS (`+tls` / `+cf` / `-rc`) with X.509 v3 SAN/EKU and key separation across `pacs-server`, `pacs-server-2`, and `storescp-receiver`; CI verifies secure associations and plaintext/rogue-CA rejection |
 
 For DICOMweb or MPPS / Storage-Commitment workflows,
 reach for [Orthanc](https://www.orthanc-server.com/) or

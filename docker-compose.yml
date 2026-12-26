@@ -46,6 +46,8 @@ services:
       - CONFIG_TEMPLATE=/etc/dcmtk/dcmqrscp-primary.cfg.template
       # Ad-hoc C-MOVE destinations: "name=AE:host:port ..." (empty = none)
       - EXTRA_PEERS=${EXTRA_PEERS:-}
+      - EXTRA_PEERS_ALLOW_INBOUND=${EXTRA_PEERS_ALLOW_INBOUND:-false}
+      - EXTRA_PEERS_STRICT=${EXTRA_PEERS_STRICT:-true}
     ports:
       - "${PACS_BIND_ADDR:-127.0.0.1}:${PACS1_HOST_PORT:-11112}:${DICOM_PORT:-11112}"
     volumes:
@@ -98,6 +100,8 @@ services:
       - CONFIG_TEMPLATE=/etc/dcmtk/dcmqrscp-secondary.cfg.template
       # Ad-hoc C-MOVE destinations: "name=AE:host:port ..." (empty = none)
       - EXTRA_PEERS=${EXTRA_PEERS:-}
+      - EXTRA_PEERS_ALLOW_INBOUND=${EXTRA_PEERS_ALLOW_INBOUND:-false}
+      - EXTRA_PEERS_STRICT=${EXTRA_PEERS_STRICT:-true}
     ports:
       - "${PACS_BIND_ADDR:-127.0.0.1}:${PACS2_HOST_PORT:-11113}:${DICOM_PORT:-11112}"
     volumes:
@@ -189,20 +193,20 @@ services:
   # Interactive container with all DCMTK SCU tools
   test-client:
     build: .
-    # The test-client generates synthetic data into the host-bind-mounted ./data
-    # (owned by the host user), so it keeps minimal file-ownership capabilities
-    # and runs as UID 0 while dropping all other capabilities. HOST_UID/HOST_GID
-    # restore host ownership on generated files so non-root Linux clean-data
-    # works without sudo.
-    user: root
+    # Runs completely non-root as the caller's UID:GID (defaulting to pacs
+    # 10001:10001) plus supplementary group 10001 so it can write host-owned
+    # ./data, read 0640 archive/client-cert files, and clean group-writable
+    # /dicom/received without root or any Linux capabilities.
+    user: "${HOST_UID:-10001}:${HOST_GID:-10001}"
+    group_add:
+      - "10001"
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    cap_add:
-      - DAC_OVERRIDE
-      - CHOWN
-      - FOWNER
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,nosuid,nodev
     mem_limit: ${DICOM_MEM_LIMIT:-512m}
     cpus: ${DICOM_CPUS:-1.0}
     environment:
