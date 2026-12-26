@@ -58,6 +58,30 @@ jobs:
         id: build
         if: needs.changes.outputs.runtime == 'true'
         run: docker build -t dcmtk-docker:ci .
+      - name: Verify container image hygiene
+        if: needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
+        run: |
+          docker run --rm --entrypoint sh dcmtk-docker:ci -c '
+            set -eu
+            test "$(id -u)" = "10001"
+            test "$(id -g)" = "10001"
+            test "$(readlink -f /usr/bin/dcmqrscp)" = "/usr/local/bin/dcmqrscp"
+            test "$(stat -c "%u:%g" /etc/dcmtk)" = "0:0"
+            test "$(stat -c "%u:%g" /dicom)" = "10001:10001"
+            for f in ci_runtime_changes.py readme_lint.py test-load-verdict.sh test-negative-verdicts.sh test-storage-recovery.sh; do
+              test ! -e "/usr/local/bin/${f}"
+            done
+          '
+      - name: Report all CRITICAL and HIGH CVEs (including unfixed)
+        if: needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'image'
+          image-ref: 'dcmtk-docker:ci'
+          format: 'table'
+          exit-code: '0'
+          ignore-unfixed: false
+          severity: 'CRITICAL,HIGH'
       - name: Scan image for CRITICAL and HIGH CVEs
         if: needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

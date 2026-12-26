@@ -17,6 +17,10 @@ docker-compose*.yml
 data/
 tests/
 
-# README lint and its tests (CI only; COPY scripts/ would otherwise put them in the image)
+# Host/CI-only scripts and tests (COPY scripts/ would otherwise put them in the image)
+scripts/ci_runtime_changes.py
 scripts/readme_lint.py
+scripts/test-load-verdict.sh
+scripts/test-negative-verdicts.sh
+scripts/test-storage-recovery.sh
 scripts/tests/

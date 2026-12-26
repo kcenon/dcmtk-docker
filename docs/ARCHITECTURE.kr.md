@@ -61,7 +61,7 @@ category: "ARCH"
 
 1. **`base` 스테이지**: 다이제스트가 고정된 `debian:trixie-slim` 이미지에서 `dcmtk=${DCMTK_PACKAGE_VERSION}`(기본 `3.6.9-*`), `gettext-base`(`envsubst`), `netcat-openbsd`(`nc`), `openssl`을 설치하고 설치된 개정 버전을 `/usr/share/doc/dcmtk/package-version.txt`에 기록합니다. SCU 및 코덱 바이너리(`echoscu`, `storescu`, `findscu`, `movescu`, `getscu`, `storescp`, `wlmscpfs`, `dcmcjpeg`, `dcmcjpls`, `dcmcrle`, `dcmdjpeg`, `dcmdjpls`, `dcmdrle`, `dcmconv`, `dcmdump`, `dump2dcm`, `dcmqridx`)는 Debian 배포판 바이너리를 그대로 사용합니다.
 2. **`pacs-source` 및 `pacs-build` 스테이지**: `deb-src`를 활성화하여 동일한 버전의 Debian `dcmtk` 소스와 `libdcmtk-dev`를 내려받은 뒤 [`patches/build-pacs.sh`](../patches/build-pacs.sh)를 실행합니다. 이 스크립트는 먼저 무패치 배포판 라이브러리에서 [`patches/test-filename-reservation.cc`](../patches/test-filename-reservation.cc)를 실행하여 동시성 파일명 충돌(`allocations=128 reserved=0`)을 재현한 후, [`patches/atomic-store-filenames.patch`](../patches/atomic-store-filenames.patch)(`--fuzz=0`, `fork()` 이후 PID별 재시딩, `EINTR`/`EEXIST` 재시도, `dcmqrdb/libsrc/dcmqrdbi.cc`의 `open(..., O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0640)`)를 적용해 OpenSSL과 내장 사전을 포함한 정적 C++17 `dcmqrscp`를 빌드하고 `filename-reservation-test`(`first_unique=16 mode_ok=128 reserved=128`)를 통과시킵니다.
-3. **최종 런타임 이미지**: 패치된 `/usr/local/bin/dcmqrscp`, 소스 저작권 파일, 패치 파일을 복사하고 비루트 `pacs:pacs`(uid/gid `10001`) 계정을 생성한 뒤 `/dicom` 및 `/etc/dcmtk` 소유권을 부여하고 `USER pacs`로 전환합니다.
+3. **최종 런타임 이미지**: 패치된 `/usr/local/bin/dcmqrscp`, 소스 저작권 파일, 패치 파일을 복사하고 `/usr/bin/dcmqrscp`를 `/usr/local/bin/dcmqrscp`로 심볼릭 링크합니다. 비루트 `pacs:pacs`(uid/gid `10001`) 계정을 생성하고 `/etc/dcmtk`는 읽기 전용 `root:root`로 유지한 채 `/dicom` 소유권만 `pacs:pacs`에 부여하며 `USER 10001:10001`로 전환합니다.
 
 ### 엔트리포인트 디스패치 (`scripts/entrypoint.sh`)
 
