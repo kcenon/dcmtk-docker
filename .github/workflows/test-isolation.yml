@@ -244,7 +244,7 @@ jobs:
         if: needs.changes.outputs.runtime == 'true'
         run: |
           cp env.default .env
-          docker compose up -d --no-build
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose up -d --no-build
       - uses: ./.github/actions/wait-for-scps
         if: needs.changes.outputs.runtime == 'true'
       - uses: ./.github/actions/wipe-pacs-storage
@@ -307,6 +307,19 @@ jobs:
       - name: Reuse or rewrite generated data by settings (#138)
         if: needs.changes.outputs.runtime == 'true'
         run: docker compose exec -T test-client /tests/test-generator-reuse.sh
+      - name: Verify realistic profile pixel data, bounds, and C-GET integrity
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          sed -i 's/^PIXEL_DATA_PROFILE=.*/PIXEL_DATA_PROFILE=realistic/' .env
+          grep '^PIXEL_DATA_PROFILE=realistic' .env
+          docker compose up -d --no-build --force-recreate
+      - uses: ./.github/actions/wait-for-scps
+        if: needs.changes.outputs.runtime == 'true'
+      - name: Run realistic PixelData + range check + C-GET round-trip
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          docker compose exec -T -e PIXEL_RANGE_CHECK=true test-client /tests/test-pixeldata.sh
+          docker compose exec -T test-client /tests/test-get.sh
       - name: Dump logs on failure
         if: needs.changes.outputs.runtime == 'true' && failure()
         run: |
@@ -344,7 +357,7 @@ jobs:
         if: needs.changes.outputs.runtime == 'true'
         run: |
           cp env.default .env
-          docker compose up -d --no-build
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose up -d --no-build
       - uses: ./.github/actions/wait-for-scps
         if: needs.changes.outputs.runtime == 'true'
       - uses: ./.github/actions/wipe-pacs-storage
@@ -394,7 +407,7 @@ jobs:
         if: needs.changes.outputs.runtime == 'true'
         run: |
           cp env.default .env
-          docker compose up -d --no-build
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose up -d --no-build
       - uses: ./.github/actions/wait-for-scps
         if: needs.changes.outputs.runtime == 'true'
       - name: Verify load smoke rejects injected faults
@@ -408,6 +421,27 @@ jobs:
       - name: Run the full aggregator and assert exit 0
         if: needs.changes.outputs.runtime == 'true'
         run: docker compose exec -T test-client /tests/test-all.sh
+      - name: Verify live CLI commands (status, echo, clean-data)
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          status_out=$(./pacs.sh status)
+          printf '%s\n' "$status_out"
+          for svc in pacs-server pacs-server-2 storescp-receiver mwl-server test-client; do
+            grep -qE "^${svc}[[:space:]]+healthy" <<<"$status_out"
+          done
+          ./pacs.sh echo
+          ./pacs.sh echo localhost 11113
+          ./pacs.sh echo 127.0.0.1 11114
+          ./pacs.sh echo localhost 11115
+          dry_out=$(./pacs.sh clean-data --dry-run)
+          printf '%s\n' "$dry_out"
+          grep -q '\[dry-run\]' <<<"$dry_out"
+          test -d data/ct
+          ./pacs.sh clean-data
+          test ! -d data/ct
+          test ! -d data/mr
+          test ! -d data/cr
+          test -f data/dicom-templates/ct-template.dump
       - name: Dump logs on failure
         if: needs.changes.outputs.runtime == 'true' && failure()
         run: |
