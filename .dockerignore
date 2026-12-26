@@ -3,12 +3,15 @@ docs/
 *.md
 !README.md
 
-# Git
+# Git and CI
 .git/
+.github/
 .gitignore
+.shellcheckrc
 
-# Environment (used by Docker Compose, not build)
+# Environment and Compose overlays (host/runtime only, not build)
 .env
+docker-compose*.yml
 
 # Test data and scripts (bind-mounted at runtime, not baked into image)
 data/

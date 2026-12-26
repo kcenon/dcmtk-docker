@@ -1,2 +1,7 @@
+* text=auto eol=lf
 *.sh text eol=lf
 Dockerfile text eol=lf
+*.png binary
+*.dcm binary
+*.tgz binary
+*.gz binary

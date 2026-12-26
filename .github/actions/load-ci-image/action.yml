@@ -1,0 +1,15 @@
+name: Load shared CI Docker image
+description: Download the shared dcmtk-docker:ci artifact and load it into Docker
+runs:
+  using: composite
+  steps:
+    - name: Download shared CI image
+      uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+      with:
+        name: dcmtk-ci-image
+    - name: Load shared CI image
+      shell: bash
+      run: |
+        gzip -dc dcmtk-image.tar.gz | docker load
+        rm -f dcmtk-image.tar.gz
+        docker image inspect dcmtk-docker:ci >/dev/null
