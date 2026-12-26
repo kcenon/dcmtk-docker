@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
+### Added
+- Static analysis CI workflow (`.github/workflows/static-analysis.yml`) enforcing `shellcheck`, `hadolint` (`failure-threshold: info`), and SHA256-verified `actionlint` across shell scripts, `Dockerfile`, and workflows, configured with `.shellcheckrc` (`external-sources=true`). (#169)
+- OCI release workflow (`.github/workflows/release-image.yml`) on `v*` tags that builds the image, enforces a Trivy `CRITICAL`/`HIGH` vulnerability gate (`ignore-unfixed: true`), generates an SPDX SBOM artifact (`release-sbom`), and publishes signed provenance/SBOM attestations and tags to `ghcr.io/kcenon/dcmtk-docker`. (#169)
+- Shared Compose overlay (`docker-compose.ci-image.yml`) and composite actions (`.github/actions/{load-ci-image,wait-for-scps,wipe-pacs-storage}`) so `Test Isolation` builds `dcmtk-docker:ci` once with Trivy CVE gating + SPDX SBOM (`image-security-evidence`) and shares the verified image across all 22 isolated jobs. (#169)
+- Host negative verdict suite (`scripts/test-negative-verdicts.sh`) wired into CI `test-aggregator`, verifying restricted-mode rejection fails against permissive default `ANY`, unused/overflow port checks reject open ports, unknown Called AE failures turn zero-match C-FIND/MWL/C-MOVE verdicts red, and empty `0/0/0` or skip-only suites are handled accurately. (#141, #171)
+- CI realistic PixelData (`PIXEL_DATA_PROFILE=realistic`, `PIXEL_RANGE_CHECK=true`) + C-GET PixelData SHA-256 verification inside `test-pixeldata`, plus live `./pacs.sh status`, `./pacs.sh echo` (all four SCPs including `mwl-server`), and non-root `./pacs.sh clean-data` checks inside `test-aggregator`. (#173)
+
+### Changed
+- Re-pinned `debian:trixie-slim` base digest in `Dockerfile`, added `apt-get upgrade -y --no-install-recommends`, `SHELL ["/bin/bash", "-o", "pipefail", "-c"]`, OCI metadata labels, and non-root numeric `USER 10001:10001`, reducing image CVE surface to 0 fixable `CRITICAL`/`HIGH` findings under Trivy. (#169)
+- Pinned every external GitHub Action across `.github/workflows/` and `doc-audit.yml` (`common-system-ref`) to full 40-character commit SHAs. (#169)
+- Replaced nested Bash pixel-generation loops in `scripts/generate-test-data.sh` with `perl` (`perl-base`) pack generators verified bit-identical by SHA-256 across gradient, CT, MR, and CR buffers. (#143, #172)
+- Moved `pacs-server` seed generation out of `/dicom/testdata` into `${STORAGE_DIR}/${AE_TITLE}/seed` inside `pacs-data`, stored deterministic config hashes (`sig=<sha256>`) in `.indexed` to trigger automatic re-seeding on settings changes while still honoring 0-byte wipe markers from `wipe-pacs-storage` / `clean_pacs_storage`, and enabled `read_only: true` + `/tmp` tmpfs on `pacs-server`. (#143, #172)
+- Updated `pacs.sh` so `cmd_up` and `cmd_test` wait for `ALL_SERVICES` (including `test-client` healthy) and fail non-zero on unhealthy services; extracted `resolve_stack_compose_files` (`strict` and `soft` modes) so `down` and `clean` preserve active overlays without deadlocking on missing/mismatched container labels; fixed `cmd_echo` to default port from `PACS1_HOST_PORT` and route `WLM_HOST_PORT` (`11115`) to `mwl-server`. (#141, #143, #171)
+- Removed `--force-with-lease` history-rewrite steps from `RELEASE.md` in favor of merge-commit promotion (`develop` -> `main`), clean sync PRs, and immutable release/digest pinning guidelines.
+
+### Fixed
+- Eliminated tautological and masked test assertions across `tests/test-{echo,store,find,move,worklist,restricted-mode,pixeldata,adhoc-cmove,all}.sh`: replaced `99999` CLI overflow with `19999` TCP connection refusal; verified exact `Final Find/Move Response (Success)` and instance counts across manifest `(study, series)` pairs; checked all 13 CT/MR/CR instances and modality-transformed pixel ranges (`dcm2pnm -v --image-info`); used real fixture `.dcm` files for restricted C-STORE probes and expanded CI positive `C-STORE`/`C-FIND`/`C-MOVE`/`C-GET` verification under the restricted overlay; distinguished `[SKIP]` from `[PASS]` and failed empty `0/0/0` suites in `test-all.sh`. (#141, #171)
+- Regenerated `patches/atomic-store-filenames.patch` with zero-fuzz Debian `3.6.9-5+deb13u3` context enforced by `patch --fuzz=0 -p1`, added per-PID re-seeding across `fork()`, `EINTR` retry alongside `EEXIST`, and `0640` file permissions; extended `patches/test-filename-reservation.cc` to verify first-attempt uniqueness across 16 same-second child processes and `0640` permissions. (#143, #172)
+- Added aborted mid-dataset C-STORE cleanup verification (confirming zero 0-byte orphan `.dcm` files) and `GENERATE_TEST_DATA=false` recreation checks (`ReadonlyRootfs=true`) to `scripts/test-storage-recovery.sh`. (#143, #172)
+- Corrected `.gitattributes` to enforce LF endings on source files while marking binary fixtures explicit, and resolved pre-existing ShellCheck warnings across test and helper scripts. (#169)
+
+### Security
+- Switched `PACS_BIND_ADDR` default from `0.0.0.0` to `127.0.0.1` across `docker-compose.yml`, `env.default`, docs, and topology diagrams so unauthenticated test ports bind loopback by default. (#142, #170)
+- Hardened `scripts/inject-extra-peers.sh` and `pacs.sh add-peer` via two-pass HostTable symbol collection, reserved-peer collision rejection (`all_peers`, `pacs1`, `pacs2`, `test_client`, `store_scp`), strict field validation (name, 16-char AE, hostname, port 1-65535), and expanded `tests/test-adhoc-peers.sh` (13/13) and `scripts/tests/test_pacs_cli.py`. (#142, #170)
+- Restricted `envsubst` in `scripts/entrypoint.sh` to the 11 expected template variables, locked `/tmp/dcmqrscp.cfg` mode to `0600`, and fail-fast on unexpanded `${...}` placeholders. (#170)
+- Upgraded `scripts/gen-certs.sh` to X.509 v3 (`CA:TRUE,pathlen:0`, leaf SANs + `serverAuth`/`clientAuth` EKU), separated `tls-certs` and `tls-client-certs` volumes so CA/server private keys never mount into `test-client`, enforced peer authentication via DCMTK `-rc` (`--require-peer-cert`), and expanded `tests/test-tls.sh` to 8 checks covering rogue-CA rejection, C-STORE, C-FIND, and C-GET integrity. (#170)
+- Enabled `read_only: true` with `/tmp` tmpfs on all four SCP containers (`pacs-server`, `pacs-server-2`, `storescp-receiver`, `mwl-server`) and constrained `test-client` with `no-new-privileges:true`, `cap_drop: [ALL]`, `cap_add: [DAC_OVERRIDE, CHOWN, FOWNER]`, and host UID/GID ownership restoration. (#170, #172)
+
 ## [0.3.0] - 2026-11-17
 
 ### Added
@@ -85,6 +115,7 @@ a two-PACS topology plus a `storescp` C-MOVE receiver and a test-client SCU cont
 deterministic synthetic CT/MR/CR data, an opt-in AE-whitelist restricted profile, and a
 scripted DIMSE test suite with receiver-side C-MOVE verification.
 
-[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.3.0...develop
+[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.4.0...develop
+[0.4.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kcenon/dcmtk-docker/releases/tag/v0.2.0

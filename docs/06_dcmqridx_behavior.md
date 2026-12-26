@@ -79,26 +79,31 @@ of `DCMTK/dcmtk`):
 ## Operational Decision
 
 Despite `dcmqridx` being effectively idempotent with respect to `index.dat`
-growth and logical entry uniqueness, the entrypoint script applies a
-conservative marker-file guard at `${STORAGE_DIR}/${AE_TITLE}/.indexed`:
+growth and logical entry uniqueness, the entrypoint script seeds synthetic
+fixtures into `${STORAGE_DIR}/${AE_TITLE}/seed` inside `pacs-data` (keeping the
+container root filesystem read-only) and applies a signature-aware guard at
+`${STORAGE_DIR}/${AE_TITLE}/.indexed`:
 
-- After the first successful indexing run, the marker file is created.
-- On subsequent container starts, if the marker exists, the indexing block
-  is skipped entirely.
-- To force re-indexing (for example, after adding new test DICOM files or
-  changing AE title), delete the marker file or remove the storage volume.
+- After initial registration, `.indexed` records `sig=<sha256>` computed from
+  `OID_ROOT`, `GENERATE_PIXEL_DATA`, `PIXEL_DATA_PROFILE`, and per-modality
+  `{CT,MR,CR}_PIXEL_{ROWS,COLS}` overrides.
+- On subsequent container starts with identical settings (`cat .indexed` matches
+  `sig=<current>`), generation and `dcmqridx` are skipped.
+- When fixture settings change (`sig=` differs), seed fixtures are regenerated
+  in `${STORAGE_DIR}/${AE_TITLE}/seed`, re-indexed, and `.indexed` is updated.
+- A **0-byte** `.indexed` file created with `touch` (used by
+  `pacs.sh clean_pacs_storage` and `.github/actions/wipe-pacs-storage`) is
+  treated as an intentional wipe marker so restarts keep the storage empty
+  without re-seeding.
+- To force manual re-indexing after editing files inside storage, delete the
+  marker file or wipe the storage volume.
 
 ### Rationale for the marker
 
-1. **Avoids redundant I/O** on every container restart, which becomes
-   noticeable as the synthetic dataset grows.
-2. **Defense in depth** — if the upstream DCMTK behavior changes in a future
-   release such that re-indexing produces growth or duplicates, this guard
-   prevents regression without requiring code changes here.
-3. **Explicit, observable state** — the presence or absence of the marker
-   makes the indexing decision visible during troubleshooting.
-
-The trade-off is that newly added test DICOM files are not picked up
-automatically across restarts; the user must either delete the marker file
-or wipe the storage volume. This is documented in `docs/08_test_suite.md` and in the
-inline comment block in `scripts/entrypoint.sh`.
+1. **Avoids redundant I/O** on every container restart while keeping `pacs-server`
+   decoupled from host-mounted `./data`.
+2. **Detects setting changes automatically** across `GENERATE_PIXEL_DATA`,
+   `PIXEL_DATA_PROFILE`, and `OID_ROOT` overrides without breaking host-side empty
+   wipes.
+3. **Explicit, observable state** — inspecting `.indexed` immediately reveals
+   whether storage holds a settings signature or a 0-byte wipe marker.

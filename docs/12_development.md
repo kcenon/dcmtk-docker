@@ -19,6 +19,7 @@ dcmtk-docker/
 ├── pacs.sh                             # CLI wrapper (./pacs.sh help)
 ├── Dockerfile                          # Single image: debian:trixie-slim + DCMTK 3.6.9 (non-root)
 ├── docker-compose.yml                  # 5 services, 1 network, 4 volumes
+├── docker-compose.ci-image.yml         # CI overlay: reuse shared pre-built image
 ├── docker-compose.restricted.yml       # Overlay: AE-whitelist (restricted) mode
 ├── docker-compose.tls.yml              # Overlay: secure DICOM (TLS) mode
 ├── env.default                         # Default environment values (copy to .env)
@@ -27,8 +28,10 @@ dcmtk-docker/
 ├── RELEASE.md                          # Release process (develop to main, tagging)
 ├── LICENSE                             # MIT license
 ├── .dockerignore                       # Build context exclusions
+├── .shellcheckrc                       # ShellCheck configuration
 ├── .github/
-│   └── workflows/                      # Documentation, isolation, and host-tests CI
+│   ├── actions/                        # Reusable composite actions (CI image, wait, wipe)
+│   └── workflows/                      # Isolation, static-analysis, doc-audit, host-tests, release-image CI
 ├── CLAUDE.md                           # AI assistant and maintainer context guide
 ├── README.md                           # Entry page: status, quick start, docs links
 ├── README.kr.md                        # Korean entry page
@@ -50,6 +53,7 @@ dcmtk-docker/
 │   ├── pixel-data-profile.sh           # Shared PixelData profile defaults
 │   ├── readme_lint.py                  # README policy lint (CI only, not in the image)
 │   ├── test-load-verdict.sh            # Classify load test results
+│   ├── test-negative-verdicts.sh       # Host-side negative mutation regressions
 │   ├── test-storage-recovery.sh        # Verify storage recovery behavior
 │   ├── wait-for-pacs.sh                # Readiness polling
 │   └── tests/
@@ -76,6 +80,7 @@ dcmtk-docker/
 │   ├── test-worklist.sh                # Modality Worklist (findscu -W) tests
 │   ├── test-adhoc-peers.sh             # Ad-hoc C-MOVE peer injection tests
 │   ├── test-adhoc-cmove.sh             # Ad-hoc C-MOVE end-to-end delivery test
+│   ├── test-generator-reuse.sh         # Fixture generator reuse/rewrite checks
 │   ├── test-tls.sh                     # TLS secure-transport tests
 │   ├── test-tls-runtime.sh             # TLS runtime validation tests
 │   ├── compressed-transfer-helpers.sh  # Shared compressed transfer helpers
@@ -84,8 +89,8 @@ dcmtk-docker/
 │   └── test-all.sh                     # Full test suite runner
 └── docs/
     ├── README.md                       # SSOT documentation registry (DCM-*)
-    ├── ARCHITECTURE.md                 # Active v0.3.0 architecture (English)
-    ├── ARCHITECTURE.kr.md              # Active v0.3.0 architecture (Korean)
+    ├── ARCHITECTURE.md                 # Active v0.4.0 architecture (English)
+    ├── ARCHITECTURE.kr.md              # Active v0.4.0 architecture (Korean)
     ├── ECOSYSTEM.md                    # 14-repository kcenon ecosystem integration
     ├── 05_usage_guide.md
     ├── 06_dcmqridx_behavior.md
