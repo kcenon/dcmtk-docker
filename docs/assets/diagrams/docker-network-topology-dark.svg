@@ -49,7 +49,7 @@
     <rect x="24" y="78" width="800" height="97.5" rx="10" fill="#1e1b4b" stroke="#818cf8" stroke-width="1.5" filter="url(#shadow)"/>
     <path d="M34,78 h780 a10,10 0 0 1 10,10 v18 h-800 v-18 a10,10 0 0 1 10,-10 z" fill="#312e81" opacity="0.90"/>
     <line x1="24" y1="106" x2="824" y2="106" stroke="#818cf8" stroke-width="0.8" opacity="0.45"/>
-    <text x="38" y="96.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e0e7ff">Host Interface and Published Ports (PACS_BIND_ADDR, default 0.0.0.0)</text>
+    <text x="38" y="96.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#e0e7ff">Host Interface and Published Ports (PACS_BIND_ADDR, default 127.0.0.1)</text>
     <rect x="749.2" y="83" width="64.8" height="18" rx="9" fill="#0f172a" stroke="#818cf8" stroke-width="1"/>
     <text x="781.6" y="95.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#e0e7ff" text-anchor="middle">11112-11115</text>
     <text x="38" y="122" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">11112 -&gt; pacs-server:DICOM_PORT | 11113 -&gt; pacs-server-2:DICOM_PORT</text>
@@ -167,7 +167,7 @@
     <rect x="1118" y="83" width="50" height="18" rx="9" fill="#0f172a" stroke="#fbbf24" stroke-width="1"/>
     <text x="1143" y="95.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#fef3c7" text-anchor="middle">Opt-in</text>
     <text x="858" y="122" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Primary pacs-server only (+tls / +cf)</text>
-    <text x="858" y="138.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Shared tls-certs volume (gen-certs.sh)</text>
+    <text x="858" y="138.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Split tls-certs / tls-client-certs (v3 SAN/EKU)</text>
     <text x="858" y="155" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Incoming C-ECHO/STORE/FIND/GET TLS</text>
     <text x="858" y="171.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Outgoing C-MOVE &amp; wlmscpfs: cleartext</text>
   </g>

@@ -73,10 +73,17 @@ start_pacs_server() {
     # Create storage directory for this AE
     mkdir -p "${STORAGE_DIR}/${AE_TITLE}"
 
-    # Process config template with envsubst
+    # Process config template with an explicit variable allowlist.
     if [ -f "${CONFIG_TEMPLATE}" ]; then
         log_info "Processing config template: ${CONFIG_TEMPLATE}"
-        envsubst < "${CONFIG_TEMPLATE}" > /tmp/dcmqrscp.cfg
+        local allowed_vars
+        allowed_vars='${DICOM_PORT} ${MAX_PDU_SIZE} ${MAX_ASSOCIATIONS} ${TEST_SCU_AE_TITLE} ${STORESCP_AE_TITLE} ${PACS1_AE_TITLE} ${PACS2_AE_TITLE} ${AE_TITLE} ${STORAGE_DIR} ${MAX_STUDIES} ${MAX_BYTES_PER_STUDY}'
+        envsubst "${allowed_vars}" < "${CONFIG_TEMPLATE}" > /tmp/dcmqrscp.cfg
+        chmod 0600 /tmp/dcmqrscp.cfg
+        if grep -Eq '^[[:space:]]*[^#].*\$\{[A-Za-z_][A-Za-z0-9_]*\}' /tmp/dcmqrscp.cfg; then
+            log_error "Unexpanded template placeholder in /tmp/dcmqrscp.cfg"
+            exit 1
+        fi
     else
         log_error "Config template not found: ${CONFIG_TEMPLATE}"
         exit 1
@@ -136,19 +143,20 @@ start_pacs_server() {
     if [ "${TLS_ENABLED:-false}" = "true" ]; then
         local qr_help
         qr_help=$(dcmqrscp --help 2>&1 || true)
-        if [[ "$qr_help" == *--enable-tls* ]]; then
+        if [[ "$qr_help" == *--enable-tls* ]] && [[ "$qr_help" == *--require-peer-cert* ]]; then
             local cert_dir="${TLS_CERT_DIR:-/dicom/certs}"
+            local client_cert_dir="${TLS_CLIENT_CERT_DIR:-${cert_dir}}"
             if [ -x /usr/local/bin/gen-certs.sh ]; then
-                /usr/local/bin/gen-certs.sh "${cert_dir}"
+                /usr/local/bin/gen-certs.sh "${cert_dir}" "${client_cert_dir}"
             fi
-            log_info "Starting dcmqrscp with TLS on port ${DICOM_PORT}..."
+            log_info "Starting dcmqrscp with mTLS (-rc) on port ${DICOM_PORT}..."
             exec dcmqrscp --log-level "${DCMTK_LOG_LEVEL}" \
                 "${INCOMING_TS[@]}" "${OUTGOING_TS[@]}" \
                 +tls "${cert_dir}/server-key.pem" "${cert_dir}/server-cert.pem" \
-                +cf "${cert_dir}/ca-cert.pem" \
+                +cf "${cert_dir}/ca-cert.pem" -rc \
                 -c /tmp/dcmqrscp.cfg "${DICOM_PORT}"
         else
-            log_error "TLS_ENABLED=true, but this dcmqrscp has no TLS options (--help lists no --enable-tls)."
+            log_error "TLS_ENABLED=true, but this dcmqrscp lacks required TLS options (--enable-tls / --require-peer-cert)."
             log_error "Use DCMTK 3.6.9 or later built with OpenSSL, or unset TLS_ENABLED for cleartext."
             log_error "Refusing to start: a PACS asked to serve TLS must not silently fall back to plaintext."
             exit 1

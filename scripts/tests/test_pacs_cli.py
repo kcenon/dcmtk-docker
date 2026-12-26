@@ -71,6 +71,31 @@ elif a and a[0] == 'inspect':
                                 "/tests/test-load-smoke.sh"])
         self.assertFalse((self.path / "INJECTED").exists())
 
+    def test_add_peer_rejects_reserved_duplicate_and_malformed_inputs(self):
+        env_file = self.path / ".env"
+        initial = "EXTRA_PEERS=existing=EX_AE:host1:11114\n"
+        env_file.write_text(initial)
+        invalid_cases = [
+            ("all_peers", "EVIL", "evil.example", "104"),
+            ("pacs2", "EVIL", "evil.example", "104"),
+            ("test_client", "EVIL", "evil.example", "104"),
+            ("store_scp", "EVIL", "evil.example", "104"),
+            ("existing", "NEW_AE", "host2", "11115"),
+            ("too_long_ae", "AE123456789012345", "host2", "11115"),
+            ("bad_host_dash", "OK_AE", "-bad", "11115"),
+            ("bad_host_dots", "OK_AE", "a..b", "11115"),
+            ("port_zero", "OK_AE", "host2", "0"),
+            ("port_high", "OK_AE", "host2", "65536"),
+        ]
+        for args in invalid_cases:
+            with self.subTest(args=args):
+                proc = subprocess.run(
+                    ["bash", str(self.path / "pacs.sh"), "add-peer", *args],
+                    env=self.env, capture_output=True, text=True, timeout=10,
+                )
+                self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                self.assertEqual(env_file.read_text(), initial)
+
 
 if __name__ == "__main__":
     unittest.main()

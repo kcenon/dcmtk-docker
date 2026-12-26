@@ -11,17 +11,19 @@ set -euo pipefail
 # Usage: inject-extra-peers.sh <rendered_config_file>
 #   EXTRA_PEERS="name=AE:host:port name2=AE2:host2:port2"   (space-separated)
 #
-# For each well-formed entry a HostTable line `name = (AE, host, port)` is
-# inserted before the `all_peers` line (so the symbolic name is defined before
-# all_peers references it) and the name is appended to the `all_peers` whitelist,
-# so the destination works in both the default (ANY) and restricted (all_peers)
-# AETable modes. The all_peers match also accepts an indented line (e.g. the
-# production example). If the config has no `all_peers` line, entries are
-# inserted before `HostTable END` instead. Invalid entries are skipped with a
-# warning rather than corrupting the config: a malformed shape (not exactly
-# name=AE:host:port or an empty field), a non-numeric or out-of-range port
-# (must be 1-65535), or a symbolic name already seen in this batch. awk is used
-# (not sed) so the behavior is identical on the Linux container and a macOS host.
+# Validation enforces the same rules as `pacs.sh add-peer`:
+#   - shape: exact name=AE:host:port (no commas, parens, whitespace)
+#   - name: [A-Za-z0-9_]+, not reserved (all_peers), not already in HostTable,
+#     and not duplicated in the current batch
+#   - AE: [A-Za-z0-9_]+ with length 1..16 (DICOM AE Title limit)
+#   - host: [A-Za-z0-9.-]+ starting/ending with alphanumeric and without '..'
+#   - port: numeric integer 1..65535
+#
+# For each valid entry a HostTable line `name = (AE, host, port)` is inserted
+# before the `all_peers` line (so the symbolic name is defined before
+# all_peers references it) and the name is appended to `all_peers`. If the
+# config has no `all_peers` line, entries are inserted before `HostTable END`.
+# awk is used (not sed) so behavior matches across Linux and macOS.
 
 CFG="${1:?usage: inject-extra-peers.sh <config_file>}"
 
@@ -37,40 +39,73 @@ fi
 
 awk -v peers="${EXTRA_PEERS}" '
 BEGIN {
-    n = split(peers, arr, " ")
+    reserved["all_peers"] = 1
+    in_ht = 0
+    parsed = 0
     valid = 0
     names = ""
+}
+# Pass 1: collect existing HostTable symbolic names so EXTRA_PEERS cannot
+# shadow or duplicate static peers (or redefine all_peers).
+NR == FNR {
+    if ($0 ~ /^[[:space:]]*HostTable[[:space:]]+BEGIN/) {
+        in_ht = 1
+    } else if ($0 ~ /^[[:space:]]*HostTable[[:space:]]+END/) {
+        in_ht = 0
+    } else if (in_ht && $0 ~ /^[[:space:]]*[A-Za-z0-9_]+[[:space:]]*=/) {
+        sym = $0
+        sub(/^[[:space:]]*/, "", sym)
+        sub(/[[:space:]]*=.*$/, "", sym)
+        reserved[sym] = 1
+    }
+    next
+}
+# Pass 2: validate EXTRA_PEERS once and rewrite the config.
+!parsed {
+    parsed = 1
+    n = split(peers, arr, /[[:space:]]+/)
     for (i = 1; i <= n; i++) {
         if (arr[i] == "") continue
-        # Require exactly "name=AE:host:port" with non-empty fields.
         if (split(arr[i], kv, "=") != 2 || kv[1] == "" || kv[2] == "") {
             print "inject-extra-peers: skipping malformed peer (need name=AE:host:port): " arr[i] > "/dev/stderr"
+            continue
+        }
+        name = kv[1]
+        if (name !~ /^[A-Za-z0-9_]+$/) {
+            print "inject-extra-peers: skipping peer with invalid name: " arr[i] > "/dev/stderr"
+            continue
+        }
+        if (name in reserved) {
+            print "inject-extra-peers: skipping peer colliding with existing HostTable entry: " arr[i] > "/dev/stderr"
+            continue
+        }
+        if (name in seen) {
+            print "inject-extra-peers: skipping peer with duplicate name: " arr[i] > "/dev/stderr"
             continue
         }
         if (split(kv[2], hp, ":") != 3 || hp[1] == "" || hp[2] == "" || hp[3] == "") {
             print "inject-extra-peers: skipping malformed peer (need AE:host:port): " arr[i] > "/dev/stderr"
             continue
         }
-        if (hp[3] !~ /^[0-9]+$/) {
-            print "inject-extra-peers: skipping peer with non-numeric port: " arr[i] > "/dev/stderr"
+        ae = hp[1]
+        host = hp[2]
+        port = hp[3]
+        if (ae !~ /^[A-Za-z0-9_]+$/ || length(ae) > 16) {
+            print "inject-extra-peers: skipping peer with invalid AE title (1-16 A-Za-z0-9_): " arr[i] > "/dev/stderr"
             continue
         }
-        # Reject ports outside the valid TCP range (1-65535). +hp[3] forces a
-        # numeric comparison; leading zeros are tolerated by the regex above.
-        if (+hp[3] < 1 || +hp[3] > 65535) {
+        if (host !~ /^[A-Za-z0-9]/ || host !~ /[A-Za-z0-9]$/ || host ~ /[^A-Za-z0-9.-]/ || host ~ /\.\./) {
+            print "inject-extra-peers: skipping peer with invalid host: " arr[i] > "/dev/stderr"
+            continue
+        }
+        if (port !~ /^[0-9]+$/ || +port < 1 || +port > 65535) {
             print "inject-extra-peers: skipping peer with out-of-range port (1-65535): " arr[i] > "/dev/stderr"
             continue
         }
-        # Reject a symbolic name already seen in this batch; a duplicate
-        # HostTable definition would shadow the first and corrupt all_peers.
-        if (kv[1] in seen) {
-            print "inject-extra-peers: skipping peer with duplicate name: " arr[i] > "/dev/stderr"
-            continue
-        }
-        seen[kv[1]] = 1
+        seen[name] = 1
         valid++
-        entries[valid] = kv[1] " = (" hp[1] ", " hp[2] ", " hp[3] ")"
-        names = names ", " kv[1]
+        entries[valid] = name " = (" ae ", " host ", " port ")"
+        names = names ", " name
     }
 }
 # Preferred anchor: emit entries before all_peers and extend the whitelist.
@@ -96,6 +131,6 @@ END {
         print "inject-extra-peers: WARNING: no all_peers or HostTable END anchor in " FILENAME "; " valid " peer(s) not injected" > "/dev/stderr"
     }
 }
-' "${CFG}" > "${CFG}.new"
+' "${CFG}" "${CFG}" > "${CFG}.new"
 
 mv "${CFG}.new" "${CFG}"

@@ -77,7 +77,7 @@ All five Compose services are built from a single multi-stage [`Dockerfile`](../
 
 ## 5-Service Network and Storage Topology
 
-All services attach to a single Docker bridge network (`dicom-net`) where every SCP listens internally on `DICOM_PORT` (default `11112`). Host ports are mapped individually (`11112`–`11115`) and bind to `PACS_BIND_ADDR` (default `0.0.0.0`).
+All services attach to a single Docker bridge network (`dicom-net`) where every SCP listens internally on `DICOM_PORT` (default `11112`). Host ports are mapped individually (`11112`–`11115`) and bind to `PACS_BIND_ADDR` (default `127.0.0.1`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/docker-network-topology-dark.svg">
@@ -124,13 +124,13 @@ Unlike C-GET (which returns instances over the requesting association), DICOM C-
 
 ### Container Hardening
 
-All four network-facing SCP services drop all Linux capabilities (`cap_drop: [ALL]`), forbid privilege escalation (`no-new-privileges:true`), bind unprivileged ports (`DICOM_PORT=11112 > 1024`) as `pacs:pacs` (`10001`), and enforce `mem_limit` (`512m`) and `cpus` (`1.0`). Only `test-client` (which exposes no host ports) runs as `root` so host-mounted `./data` remains writable across host UIDs.
+All four network-facing SCP services drop all Linux capabilities (`cap_drop: [ALL]`), forbid privilege escalation (`no-new-privileges:true`), bind unprivileged ports (`DICOM_PORT=11112 > 1024`) as `10001:10001` (`pacs`), and enforce `mem_limit` (`512m`) and `cpus` (`1.0`). `pacs-server-2`, `storescp-receiver`, and `mwl-server` also use `read_only: true` with a `/tmp` `tmpfs` mount. `test-client` (which exposes no host ports) keeps only `DAC_OVERRIDE`, `CHOWN`, and `FOWNER` for `./data` bind writes and preserves `HOST_UID`/`HOST_GID` ownership.
 
 ### Opt-In Compose Overlays
 
 | Overlay | Purpose | Behavior & Limitations |
 |---------|---------|------------------------|
-| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | Authenticated incoming DICOM TLS | Generates self-signed test CA, server, and client PEMs into `tls-certs` via `scripts/gen-certs.sh`; starts primary `pacs-server` with `+tls` and `+cf` (fails fast if `--enable-tls` is absent). Outgoing C-MOVE sub-associations, `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9. |
+| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | Authenticated incoming DICOM mTLS | Generates X.509 v3 test CA, server, and client PEMs (SAN/KU/EKU) via `scripts/gen-certs.sh`, isolating CA/server keys in `tls-certs` while mounting only `tls-client-certs` (`ca-cert.pem` + client keypair) into `test-client`; starts primary `pacs-server` with `+tls`, `+cf`, and `-rc` (fails fast if `--enable-tls` or `--require-peer-cert` is absent). Outgoing C-MOVE sub-associations, `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9. |
 | [`docker-compose.restricted.yml`](../docker-compose.restricted.yml) | Calling AE whitelist enforcement | Switches both PACS servers to `*-restricted.cfg.template` (`Peers = all_peers`), pins `container_name` so Docker DNS reverse-PTR matches HostTable hostnames, and switches PACS healthchecks to `nc -z`. `storescp-receiver` and `mwl-server` remain open in all modes. |
 
 While containers exist, [`pacs.sh`](../pacs.sh) inspects `com.docker.compose.project.config_files` labels (`use_stack_compose_files`) so `up`, `reset`, and `add-peer` preserve active overlays automatically.

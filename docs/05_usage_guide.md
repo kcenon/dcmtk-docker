@@ -601,11 +601,16 @@ services remain cleartext. Incoming storage, query, and C-GET associations
 support TLS. In 3.6.9, outgoing C-MOVE sub-associations remain cleartext and
 `movescu` has no TLS options. `wlmscpfs` also has no TLS options.
 
-`scripts/gen-certs.sh` generates a test CA and server/client certificates in
-the shared `tls-certs` volume. These are test credentials, not production
-certificates. `tests/test-tls.sh` requires a successful authenticated C-ECHO
-and refusal of a plaintext association. It skips only when TLS is disabled;
-missing TLS tools or certificates under the overlay fail the test.
+`scripts/gen-certs.sh` generates X.509 v3 test CA, server, and client
+certificates (with SAN, BasicConstraints, and Server/Client EKU). The CA and
+server private keys stay inside the server-only `tls-certs` volume while
+`test-client` mounts only `tls-client-certs` (`ca-cert.pem` and the client
+keypair). These are test credentials, not production certificates.
+`tests/test-tls.sh` checks key isolation, X.509 v3 SAN/EKU, authenticated mTLS
+(`+tls -rc`) C-ECHO/C-STORE/C-FIND/C-GET with PixelData manifest integrity,
+plaintext refusal, and untrusted client certificate refusal. It skips only when
+TLS is disabled; missing TLS tools or certificates under the overlay fail the
+test.
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build --wait
@@ -661,7 +666,7 @@ pacs-server-3:
     - STORESCP_AE_TITLE=STORE_SCP
     - TEST_SCU_AE_TITLE=TEST_SCU
   ports:
-    - "${PACS_BIND_ADDR:-0.0.0.0}:11116:${DICOM_PORT:-11112}"
+    - "${PACS_BIND_ADDR:-127.0.0.1}:11116:${DICOM_PORT:-11112}"
   volumes:
     - pacs3-data:/dicom/db
     - ./config:/etc/dcmtk:ro

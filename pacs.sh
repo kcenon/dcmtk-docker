@@ -14,6 +14,10 @@ else
     PACS_VERSION="unknown"
 fi
 
+# Propagate host UID/GID so test-client keeps ./data owned by the caller.
+export HOST_UID="${HOST_UID:-$(id -u)}"
+export HOST_GID="${HOST_GID:-$(id -g)}"
+
 # ── Docker Compose detection ─────────────────────
 if docker compose version &>/dev/null; then
     DC="docker compose"
@@ -646,18 +650,39 @@ cmd_add_peer() {
         exit 1
     fi
     ensure_env
-    # Validate fields so a malformed entry never reaches EXTRA_PEERS or the
-    # HostTable injector (see scripts/inject-extra-peers.sh). The space- and
-    # colon-delimited EXTRA_PEERS format forbids those characters in fields.
+    # Validate fields so a malformed or colliding entry never reaches EXTRA_PEERS
+    # or the HostTable injector (see scripts/inject-extra-peers.sh).
     case "${name}" in ""|*[!A-Za-z0-9_]*) err "Invalid peer name '${name}' (letters, digits, underscore only)"; exit 1 ;; esac
+    case "${name}" in
+        all_peers|test_client|store_scp|pacs1|pacs2)
+            err "Peer name '${name}' collides with reserved HostTable entry"; exit 1 ;;
+    esac
     case "${ae}"   in ""|*[!A-Za-z0-9_]*) err "Invalid AE title '${ae}' (letters, digits, underscore only)"; exit 1 ;; esac
-    case "${host}" in ""|*[!A-Za-z0-9.-]*) err "Invalid host '${host}'"; exit 1 ;; esac
+    if [ "${#ae}" -gt 16 ]; then
+        err "Invalid AE title '${ae}' (maximum 16 characters)"
+        exit 1
+    fi
+    case "${host}" in
+        ""|*[!A-Za-z0-9.-]*|-*|*-|.*|*.|*..*)
+            err "Invalid host '${host}'"; exit 1 ;;
+    esac
     case "${port}" in ""|*[!0-9]*) err "Invalid port '${port}' (must be numeric)"; exit 1 ;; esac
+    if [ "$((10#${port}))" -lt 1 ] || [ "$((10#${port}))" -gt 65535 ]; then
+        err "Invalid port '${port}' (must be 1-65535)"
+        exit 1
+    fi
+    local current newval
+    current=$(read_env_value "EXTRA_PEERS" "")
+    local existing_entry
+    for existing_entry in ${current}; do
+        if [ "${existing_entry%%=*}" = "${name}" ]; then
+            err "Peer name '${name}' already exists in EXTRA_PEERS"
+            exit 1
+        fi
+    done
     # Before .env changes, so a refusal leaves it untouched.
     use_stack_compose_files
     local entry="${name}=${ae}:${host}:${port}"
-    local current newval
-    current=$(read_env_value "EXTRA_PEERS" "")
     if [ -n "${current}" ]; then
         newval="${current} ${entry}"
     else

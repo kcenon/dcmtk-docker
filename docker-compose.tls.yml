@@ -1,29 +1,32 @@
-# TLS overlay - serve the primary PACS over authenticated secure DICOM.
+# TLS overlay - serve the primary PACS over authenticated mutual TLS (mTLS).
 #
-# DCMTK 3.6.9 on Debian trixie supports incoming TLS associations.
-# Outgoing C-MOVE sub-associations remain cleartext in this version; movescu
-# and wlmscpfs have no TLS options. Only the primary PACS uses this overlay.
+# DCMTK 3.6.9 on Debian trixie supports incoming TLS associations with strict
+# peer certificate verification (-rc / --require-peer-cert). Outgoing C-MOVE
+# sub-associations remain cleartext in this version; movescu and wlmscpfs have
+# no TLS options. Only the primary PACS uses this overlay.
 #
 #   docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
 #   docker compose -f docker-compose.yml -f docker-compose.tls.yml \
 #       exec test-client /tests/test-tls.sh
 #
 # The pacs-server entrypoint generates a self-signed CA + server + client cert
-# into the shared tls-certs volume (scripts/gen-certs.sh) and launches dcmqrscp
-# with +tls. The test-client mounts the same volume read-only and uses the
-# client cert to connect with `echoscu +tls`. Only the primary PACS is switched
-# to TLS; the other services stay cleartext.
+# (X.509 v3 with SAN/KU/EKU) into tls-certs (/dicom/certs) and copies ONLY the
+# client keypair + CA public certificate into tls-client-certs
+# (/dicom/client-certs). test-client mounts only tls-client-certs read-only, so
+# ca-key.pem and server-key.pem never leave the PACS container.
 
 services:
   pacs-server:
     environment:
       - TLS_ENABLED=true
       - TLS_CERT_DIR=/dicom/certs
+      - TLS_CLIENT_CERT_DIR=/dicom/client-certs
     volumes:
       - tls-certs:/dicom/certs
+      - tls-client-certs:/dicom/client-certs
     # Probe the actual TLS listener using the generated client certificate.
     healthcheck:
-      test: ["CMD-SHELL", "echoscu +tls /dicom/certs/client-key.pem /dicom/certs/client-cert.pem +cf /dicom/certs/ca-cert.pem -aet HEALTHCHECK -aec $$AE_TITLE localhost $$DICOM_PORT"]
+      test: ["CMD-SHELL", "echoscu +tls /dicom/client-certs/client-key.pem /dicom/client-certs/client-cert.pem +cf /dicom/client-certs/ca-cert.pem -rc -aet HEALTHCHECK -aec $$AE_TITLE localhost $$DICOM_PORT"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -34,7 +37,8 @@ services:
       - TLS_ENABLED=true
       - TLS_CERT_DIR=/dicom/certs
     volumes:
-      - tls-certs:/dicom/certs:ro
+      - tls-client-certs:/dicom/certs:ro
 
 volumes:
   tls-certs:
+  tls-client-certs:

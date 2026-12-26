@@ -45,7 +45,7 @@ services:
       # Ad-hoc C-MOVE destinations: "name=AE:host:port ..." (empty = none)
       - EXTRA_PEERS=${EXTRA_PEERS:-}
     ports:
-      - "${PACS_BIND_ADDR:-0.0.0.0}:${PACS1_HOST_PORT:-11112}:${DICOM_PORT:-11112}"
+      - "${PACS_BIND_ADDR:-127.0.0.1}:${PACS1_HOST_PORT:-11112}:${DICOM_PORT:-11112}"
     volumes:
       - pacs-data:/dicom/db
       - ./config:/etc/dcmtk:ro
@@ -73,6 +73,9 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,nosuid,nodev
     environment:
       - ROLE=pacs-server
       - DICOM_TRANSFER_SYNTAX=${DICOM_TRANSFER_SYNTAX:-uncompressed}
@@ -94,7 +97,7 @@ services:
       # Ad-hoc C-MOVE destinations: "name=AE:host:port ..." (empty = none)
       - EXTRA_PEERS=${EXTRA_PEERS:-}
     ports:
-      - "${PACS_BIND_ADDR:-0.0.0.0}:${PACS2_HOST_PORT:-11113}:${DICOM_PORT:-11112}"
+      - "${PACS_BIND_ADDR:-127.0.0.1}:${PACS2_HOST_PORT:-11113}:${DICOM_PORT:-11112}"
     volumes:
       - pacs2-data:/dicom/db
       - ./config:/etc/dcmtk:ro
@@ -118,6 +121,9 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,nosuid,nodev
     environment:
       - ROLE=storescp
       - DICOM_TRANSFER_SYNTAX=${DICOM_TRANSFER_SYNTAX:-uncompressed}
@@ -127,7 +133,7 @@ services:
       - STORAGE_DIR=/dicom/received
       - LOG_LEVEL=${LOG_LEVEL:-info}
     ports:
-      - "${PACS_BIND_ADDR:-0.0.0.0}:${STORESCP_HOST_PORT:-11114}:${DICOM_PORT:-11112}"
+      - "${PACS_BIND_ADDR:-127.0.0.1}:${STORESCP_HOST_PORT:-11114}:${DICOM_PORT:-11112}"
     volumes:
       - received-data:/dicom/received
     networks:
@@ -151,6 +157,9 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,nosuid,nodev
     environment:
       - ROLE=worklist
       - AE_TITLE=${WLM_AE_TITLE:-DCMTK_WLM}
@@ -161,7 +170,7 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - OID_ROOT=${OID_ROOT:-1.2.826.0.1.3680043.8.499}
     ports:
-      - "${PACS_BIND_ADDR:-0.0.0.0}:${WLM_HOST_PORT:-11115}:${DICOM_PORT:-11112}"
+      - "${PACS_BIND_ADDR:-127.0.0.1}:${WLM_HOST_PORT:-11115}:${DICOM_PORT:-11112}"
     volumes:
       - worklist-data:/dicom/worklist
     networks:
@@ -179,14 +188,25 @@ services:
   test-client:
     build: .
     # The test-client generates synthetic data into the host-bind-mounted ./data
-    # (owned by the host user), so it runs as root to keep that path writable.
-    # The network-facing PACS and receiver services run as the non-root 'pacs'
-    # user; this helper has no published ports and only runs SCU tools.
+    # (owned by the host user), so it keeps minimal file-ownership capabilities
+    # and runs as UID 0 while dropping all other capabilities. HOST_UID/HOST_GID
+    # restore host ownership on generated files so non-root Linux clean-data
+    # works without sudo.
     user: root
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - CHOWN
+      - FOWNER
     mem_limit: ${DICOM_MEM_LIMIT:-512m}
     cpus: ${DICOM_CPUS:-1.0}
     environment:
       - ROLE=test-client
+      - HOST_UID=${HOST_UID:-}
+      - HOST_GID=${HOST_GID:-}
       - DICOM_TRANSFER_SYNTAX=${DICOM_TRANSFER_SYNTAX:-uncompressed}
       - DICOM_MOVE_TRANSFER_SYNTAX=${DICOM_MOVE_TRANSFER_SYNTAX:-uncompressed}
       - AE_TITLE=${TEST_SCU_AE_TITLE:-TEST_SCU}

@@ -58,7 +58,7 @@ COPY patches/atomic-store-filenames.patch /usr/share/doc/dcmtk/
 # so we use a distinct "pacs" account to avoid a groupadd/useradd collision.
 RUN groupadd -g 10001 pacs \
     && useradd -u 10001 -g pacs -d /dicom -s /usr/sbin/nologin pacs \
-    && mkdir -p /dicom/db /dicom/testdata /dicom/received /dicom/worklist /dicom/certs /etc/dcmtk
+    && mkdir -p /dicom/db /dicom/testdata /dicom/received /dicom/worklist /dicom/certs /dicom/client-certs /etc/dcmtk
 
 # Copy configuration templates and scripts
 COPY config/ /etc/dcmtk/
