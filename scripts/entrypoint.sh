@@ -27,6 +27,8 @@ map_log_level() {
 
 DCMTK_LOG_LEVEL=$(map_log_level)
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 # ── Logging helpers ──────────────────────────────────
 log_info()  { echo "[entrypoint] INFO:  $*"; }
 log_warn()  { echo "[entrypoint] WARN:  $*" >&2; }
@@ -63,6 +65,28 @@ maybe_generate_test_data() {
             log_info "generate-test-data.sh not found, skipping test data generation"
         fi
     fi
+}
+
+compute_seed_signature() {
+    (
+        if [ -f "${SCRIPT_DIR}/pixel-data-profile.sh" ]; then
+            # shellcheck source=scripts/pixel-data-profile.sh
+            source "${SCRIPT_DIR}/pixel-data-profile.sh"
+            resolve_pixel_data_profile_defaults >/dev/null
+        elif [ -f /usr/local/bin/pixel-data-profile.sh ]; then
+            # shellcheck disable=SC1091
+            source /usr/local/bin/pixel-data-profile.sh
+            resolve_pixel_data_profile_defaults >/dev/null
+        fi
+        printf '%s\n' \
+            "${OID_ROOT:-1.2.826.0.1.3680043.8.499}" \
+            "${GENERATE_PIXEL_DATA:-false}" \
+            "${PIXEL_DATA_PROFILE:-conservative}" \
+            "${CT_PIXEL_ROWS:-}" "${CT_PIXEL_COLS:-}" \
+            "${MR_PIXEL_ROWS:-}" "${MR_PIXEL_COLS:-}" \
+            "${CR_PIXEL_ROWS:-}" "${CR_PIXEL_COLS:-}" \
+            | sha256sum | awk '{print "sig=" $1}'
+    )
 }
 
 # ── Role: pacs-server (dcmqrscp) ────────────────────
@@ -104,34 +128,43 @@ start_pacs_server() {
         log_warn "This is TEST-ONLY. For production, see config/dcmqrscp-production.cfg.example."
     fi
 
-    # Generate test data if enabled
-    maybe_generate_test_data
-
-    # If test data was generated, register it with the PACS database.
+    # Seed initial fixtures inside the persistent PACS volume (${STORAGE_DIR}) so
+    # pacs-server keeps its root filesystem read-only (#143).
     #
-    # Indexing is gated by a marker file at "${STORAGE_DIR}/${AE_TITLE}/.indexed"
-    # to avoid redundant work on every container restart. Source review of
-    # DCMTK shows that re-indexing the same SOP Instance UIDs does not grow
-    # index.dat unboundedly (duplicate records are detected and tombstone
-    # slots are reused). The marker is therefore a defensive optimization,
-    # not a correctness fix. To force re-indexing (e.g. after adding new
-    # test DICOM files), delete the marker file or wipe the storage volume.
-    # See docs/06_dcmqridx_behavior.md for the source-level analysis.
-    if [ "${GENERATE_TEST_DATA}" = "true" ] && [ -d "${TEST_DATA_DIR}" ]; then
+    # Indexing is gated by "${STORAGE_DIR}/${AE_TITLE}/.indexed":
+    # - A 0-byte marker created by `touch` (e.g. wipe-pacs-storage / clean_pacs_storage)
+    #   intentionally keeps storage empty without re-seeding.
+    # - A matching `sig=<sha256>` marker skips redundant regeneration/indexing across restarts.
+    # - Missing or mismatched `sig=` regenerates seed fixtures and re-indexes them.
+    if [ "${GENERATE_TEST_DATA}" = "true" ]; then
         local marker="${STORAGE_DIR}/${AE_TITLE}/.indexed"
-        if [ -f "$marker" ]; then
-            log_info "Skipping dcmqridx; marker present at ${marker} (delete to force re-index)"
+        local seed_dir="${STORAGE_DIR}/${AE_TITLE}/seed"
+        local sig="" current_sig=""
+        sig=$(compute_seed_signature)
+        if [ -f "$marker" ] && [ ! -s "$marker" ]; then
+            log_info "Skipping seed indexing; empty marker present at ${marker} (host wipe)"
         else
-            local dcm_count
-            dcm_count=$(find "${TEST_DATA_DIR}" -name "*.dcm" 2>/dev/null | wc -l)
-            if [ "$dcm_count" -gt 0 ]; then
-                log_info "Registering ${dcm_count} test DICOM files with PACS database..."
-                if find "${TEST_DATA_DIR}" -name "*.dcm" -exec \
-                        dcmqridx "${STORAGE_DIR}/${AE_TITLE}" {} + 2>/dev/null; then
-                    touch "$marker"
-                    log_info "Indexing complete; marker created at ${marker}"
-                else
-                    log_warn "dcmqridx returned non-zero; marker not created (will retry next start)"
+            if [ -s "$marker" ]; then
+                current_sig=$(cat "$marker" 2>/dev/null || true)
+            fi
+            if [ "${current_sig}" = "${sig}" ]; then
+                log_info "Skipping dcmqridx; seed signature matches at ${marker}"
+            elif [ ! -x /usr/local/bin/generate-test-data.sh ]; then
+                log_info "generate-test-data.sh not found, skipping seed generation"
+            else
+                log_info "Generating synthetic seed fixtures into ${seed_dir}..."
+                /usr/local/bin/generate-test-data.sh "${seed_dir}"
+                local dcm_count
+                dcm_count=$(find "${seed_dir}" -name "*.dcm" 2>/dev/null | wc -l)
+                if [ "$dcm_count" -gt 0 ]; then
+                    log_info "Registering ${dcm_count} seed DICOM files with PACS database..."
+                    if find "${seed_dir}" -name "*.dcm" -exec \
+                            dcmqridx "${STORAGE_DIR}/${AE_TITLE}" {} + 2>/dev/null; then
+                        printf '%s\n' "${sig}" > "$marker"
+                        log_info "Indexing complete; marker signature written to ${marker}"
+                    else
+                        log_warn "dcmqridx returned non-zero; marker not updated (will retry next start)"
+                    fi
                 fi
             fi
         fi

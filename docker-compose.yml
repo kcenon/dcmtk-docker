@@ -6,14 +6,17 @@ services:
     mem_limit: ${DICOM_MEM_LIMIT:-512m}
     cpus: ${DICOM_CPUS:-1.0}
     # Defence-in-depth on top of the non-root 'pacs' user: drop all Linux
-    # capabilities (the DICOM listener binds a high port, so none are needed)
-    # and forbid privilege escalation. A read_only root filesystem is deferred:
-    # the entrypoint renders the config to /tmp and several DCMTK tools use
-    # temp files, so it would need tmpfs mounts to be added safely.
+    # capabilities, forbid privilege escalation, and mount the container root
+    # filesystem read-only (matching the other three SCP services). Config
+    # templates render to the /tmp tmpfs and PACS seed fixtures live inside
+    # pacs-data (/dicom/db).
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,nosuid,nodev
     environment:
       - ROLE=pacs-server
       - DICOM_TRANSFER_SYNTAX=${DICOM_TRANSFER_SYNTAX:-uncompressed}
@@ -35,7 +38,6 @@ services:
       - MR_PIXEL_COLS=${MR_PIXEL_COLS:-}
       - CR_PIXEL_ROWS=${CR_PIXEL_ROWS:-}
       - CR_PIXEL_COLS=${CR_PIXEL_COLS:-}
-      - TEST_DATA_DIR=/dicom/testdata
       - OID_ROOT=${OID_ROOT:-1.2.826.0.1.3680043.8.499}
       # Peer configuration for HostTable
       - PACS2_AE_TITLE=${PACS2_AE_TITLE:-DCMTK_PAC2}
@@ -230,7 +232,6 @@ services:
       - MR_PIXEL_COLS=${MR_PIXEL_COLS:-}
       - CR_PIXEL_ROWS=${CR_PIXEL_ROWS:-}
       - CR_PIXEL_COLS=${CR_PIXEL_COLS:-}
-      - TEST_DATA_DIR=/dicom/testdata
       - OID_ROOT=${OID_ROOT:-1.2.826.0.1.3680043.8.499}
       - STORESCP_STORAGE_DIR=/dicom/received
       - WLM_HOST=mwl-server
