@@ -136,9 +136,9 @@ The default configuration is for isolated test networks only and is **not safe
 for production use**:
 
 - Both PACS servers accept associations from any Calling AE Title (`ANY` Peers).
-- Published ports bind to all host interfaces (`0.0.0.0`) unless
-  `PACS_BIND_ADDR` names one, and Docker's published ports bypass host
-  firewalls such as `ufw`.
+- Published ports default to loopback (`127.0.0.1` via `PACS_BIND_ADDR`).
+  Setting `PACS_BIND_ADDR=0.0.0.0` exposes published ports on all interfaces
+  and bypasses host firewalls such as `ufw`.
 - The opt-in restricted profile (`docker-compose.restricted.yml`) limits Calling
   AE Titles for the two PACS servers only; `storescp-receiver` and `mwl-server`
   accept any caller in every mode.

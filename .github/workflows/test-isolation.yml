@@ -513,16 +513,22 @@ jobs:
           probe() { docker compose exec -T test-client sh -c "$1"; }
           probe 'storescp --version'
           qr=$(probe 'dcmqrscp --help 2>&1 | grep -c -- --enable-tls || true')
+          qr_rc=$(probe 'dcmqrscp --help 2>&1 | grep -c -- --require-peer-cert || true')
           st=$(probe 'storescp --help 2>&1 | grep -c -- --enable-tls || true')
           ec=$(probe 'echoscu --help 2>&1 | grep -c -- --enable-tls || true')
+          fn=$(probe 'findscu --help 2>&1 | grep -c -- --enable-tls || true')
+          gt=$(probe 'getscu --help 2>&1 | grep -c -- --enable-tls || true')
           mv=$(probe 'movescu --help 2>&1 | grep -c -- --enable-tls || true')
           wl=$(probe 'wlmscpfs --help 2>&1 | grep -c -- --enable-tls || true')
           codecs=$(probe 'dpkg -L dcmtk | grep -cE "/usr/bin/dcm[cd](jpeg|jpls|rle)$" || true')
           echo "dcmqrscp --enable-tls lines: $qr (expected 1 or more)"
+          echo "dcmqrscp --require-peer-cert lines: $qr_rc (expected 1 or more)"
           echo "storescp --enable-tls lines: $st (expected 1 or more)"
           echo "echoscu --enable-tls lines: $ec (expected 1 or more)"
+          echo "findscu --enable-tls lines: $fn (expected 1 or more)"
+          echo "getscu --enable-tls lines: $gt (expected 1 or more)"
           echo "dcmtk codec tools: $codecs (expected 6)"
-          if [ "$qr" -ge 1 ] && [ "$st" -ge 1 ] && [ "$ec" -ge 1 ] && [ "$mv" -eq 0 ] && [ "$wl" -eq 0 ] && [ "$codecs" -eq 6 ]; then
+          if [ "$qr" -ge 1 ] && [ "$qr_rc" -ge 1 ] && [ "$st" -ge 1 ] && [ "$ec" -ge 1 ] && [ "$fn" -ge 1 ] && [ "$gt" -ge 1 ] && [ "$mv" -eq 0 ] && [ "$wl" -eq 0 ] && [ "$codecs" -eq 6 ]; then
             echo "OK: the documented DCMTK facts hold"
           else
             echo "ERROR: a documented DCMTK fact changed; update the TLS and codec statements (#104)"

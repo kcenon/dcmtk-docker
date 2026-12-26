@@ -77,7 +77,7 @@ category: "ARCH"
 
 ## 5-서비스 네트워크 및 스토리지 토폴로지
 
-모든 서비스는 단일 Docker 브리지 네트워크(`dicom-net`)에 연결되며, 4개 SCP 서비스는 내부적으로 `DICOM_PORT`(기본 `11112`)에서 수신 대기합니다. 호스트 포트는 서비스별로 `11112`–`11115`에 매핑되며 `PACS_BIND_ADDR`(기본 `0.0.0.0`)에 바인딩됩니다.
+모든 서비스는 단일 Docker 브리지 네트워크(`dicom-net`)에 연결되며, 4개 SCP 서비스는 내부적으로 `DICOM_PORT`(기본 `11112`)에서 수신 대기합니다. 호스트 포트는 서비스별로 `11112`–`11115`에 매핑되며 `PACS_BIND_ADDR`(기본 `127.0.0.1`)에 바인딩됩니다.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/docker-network-topology-dark.svg">
@@ -124,13 +124,13 @@ category: "ARCH"
 
 ### 컨테이너 보안 강화
 
-네트워크에 노출되는 4개 SCP 서비스는 모든 Linux capability를 제거(`cap_drop: [ALL]`)하고 권한 상승을 차단(`no-new-privileges:true`)하며, 비루트 `pacs:pacs`(`10001`)로 비특권 포트(`11112 > 1024`)를 수신합니다. 또한 `DICOM_MEM_LIMIT`(`512m`)와 `DICOM_CPUS`(`1.0`)로 자원을 제한합니다. 호스트 포트를 열지 않는 `test-client`만 호스트 바인드 `./data` 쓰기 호환성을 위해 `root`로 실행됩니다.
+네트워크에 노출되는 4개 SCP 서비스는 모든 Linux capability를 제거(`cap_drop: [ALL]`)하고 권한 상승을 차단(`no-new-privileges:true`)하며, 비루트 `10001:10001`(`pacs`)로 비특권 포트(`11112 > 1024`)를 수신합니다. `pacs-server-2`, `storescp-receiver`, `mwl-server`는 `/tmp` `tmpfs`와 함께 `read_only: true`로 실행되며, 모든 서비스는 `DICOM_MEM_LIMIT`(`512m`)와 `DICOM_CPUS`(`1.0`)로 자원을 제한합니다. 호스트 포트를 열지 않는 `test-client`만 `./data` 쓰기 호환성을 위해 최소 capability(`DAC_OVERRIDE`, `CHOWN`, `FOWNER`)를 유지하고 `HOST_UID`/`HOST_GID` 소유권을 복원합니다.
 
 ### 선택적 Compose 오버레이
 
 | 오버레이 | 목적 | 동작 및 제약 |
 |----------|------|--------------|
-| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | 수신 DICOM TLS 인증 | `scripts/gen-certs.sh`로 자체 서명 테스트 CA/서버/클라이언트 인증서를 `tls-certs` 볼륨에 생성하고, 기본 `pacs-server`만 `+tls` / `+cf`로 기동합니다(`--enable-tls` 미지원 시 즉시 실패). 송신 C-MOVE 서브오퍼레이션, `movescu`, `wlmscpfs`는 DCMTK 3.6.9에서 평문으로 유지됩니다. |
+| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | 수신 DICOM mTLS 인증 | `scripts/gen-certs.sh`로 X.509 v3 테스트 CA/서버/클라이언트 인증서(SAN/KU/EKU)를 생성하며, CA/서버 키는 `tls-certs`에 격리하고 `test-client`에는 `tls-client-certs`(`ca-cert.pem` 및 클라이언트 키쌍)만 마운트합니다. 기본 `pacs-server`만 `+tls` / `+cf` / `-rc`로 기동합니다(`--enable-tls` 또는 `--require-peer-cert` 미지원 시 즉시 실패). 송신 C-MOVE 서브오퍼레이션, `movescu`, `wlmscpfs`는 DCMTK 3.6.9에서 평문으로 유지됩니다. |
 | [`docker-compose.restricted.yml`](../docker-compose.restricted.yml) | Calling AE 화이트리스트 적용 | 양쪽 PACS를 `*-restricted.cfg.template`(`Peers = all_peers`)로 전환하고 Docker DNS 역조회(PTR) 일치를 위해 `container_name`을 고정하며 PACS 헬스체크를 `nc -z`로 변경합니다. `storescp-receiver`와 `mwl-server`는 모든 모드에서 열려 있습니다. |
 
 기존 컨테이너가 실행 중일 때 [`pacs.sh`](../pacs.sh)는 `com.docker.compose.project.config_files` 레이블(`use_stack_compose_files`)을 읽어 `up`, `reset`, `add-peer` 수행 시 활성화된 오버레이를 유지합니다.

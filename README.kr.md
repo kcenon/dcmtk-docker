@@ -125,7 +125,8 @@ DICOMweb, MPPS, Storage Commitment 워크플로는 [Orthanc](https://www.orthanc
 기본 구성은 격리된 테스트 네트워크 전용이며 **운영 환경에 적합하지 않습니다**:
 
 - 양쪽 PACS 서버는 모든 Calling AE Title(`ANY` Peers) 연결을 허용합니다.
-- `PACS_BIND_ADDR`를 지정하지 않으면 게시 포트가 모든 호스트 인터페이스(`0.0.0.0`)에 바인딩됩니다.
+- 게시 포트는 기본적으로 루프백(`127.0.0.1`, `PACS_BIND_ADDR`)에만 바인딩됩니다.
+  `PACS_BIND_ADDR=0.0.0.0`을 설정하면 모든 인터페이스에 노출되며 `ufw` 같은 호스트 방화벽을 우회합니다.
 - 제한 프로필(`docker-compose.restricted.yml`)은 두 PACS 서버에만 AE 화이트리스트를 적용하며,
   `storescp-receiver`와 `mwl-server`는 모든 모드에서 호출자를 제한하지 않습니다.
 

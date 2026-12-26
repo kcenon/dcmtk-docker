@@ -164,5 +164,81 @@ else
 fi
 rm -f "${CFG7}"
 
+# Test 9: redefining all_peers is rejected (#142).
+TEST_TOTAL=$((TEST_TOTAL + 1))
+CFG8=$(mktemp)
+make_cfg > "${CFG8}"
+EXTRA_PEERS="all_peers=EVIL:evil:104" bash "${INJECT}" "${CFG8}" 2>/dev/null
+if ! grep -q 'EVIL' "${CFG8}" \
+   && grep -qx 'all_peers = test_client, store_scp' "${CFG8}"; then
+    print_pass "inject: rejects redefining all_peers"
+    TEST_PASSED=$((TEST_PASSED + 1))
+else
+    print_fail "inject: accepted all_peers redefinition"
+    TEST_FAILED=$((TEST_FAILED + 1))
+fi
+rm -f "${CFG8}"
+
+# Test 10: colliding with an existing static HostTable entry is rejected (#142).
+TEST_TOTAL=$((TEST_TOTAL + 1))
+CFG9=$(mktemp)
+make_cfg > "${CFG9}"
+EXTRA_PEERS="store_scp=EVIL:evil:104 test_client=EVIL2:evil2:105" bash "${INJECT}" "${CFG9}" 2>/dev/null
+if ! grep -q 'EVIL' "${CFG9}" \
+   && [ "$(grep -c '^store_scp = ' "${CFG9}")" -eq 1 ] \
+   && grep -qx 'all_peers = test_client, store_scp' "${CFG9}"; then
+    print_pass "inject: rejects colliding with existing HostTable peers"
+    TEST_PASSED=$((TEST_PASSED + 1))
+else
+    print_fail "inject: accepted collision with existing HostTable peers"
+    TEST_FAILED=$((TEST_FAILED + 1))
+fi
+rm -f "${CFG9}"
+
+# Test 11: HostTable tuple/comma/paren injection is rejected (#142).
+TEST_TOTAL=$((TEST_TOTAL + 1))
+CFG10=$(mktemp)
+make_cfg > "${CFG10}"
+EXTRA_PEERS="x=A,h,abc),(B:h2:104" bash "${INJECT}" "${CFG10}" 2>/dev/null
+if ! grep -q 'x =' "${CFG10}" \
+   && grep -qx 'all_peers = test_client, store_scp' "${CFG10}"; then
+    print_pass "inject: rejects comma/paren tuple injection"
+    TEST_PASSED=$((TEST_PASSED + 1))
+else
+    print_fail "inject: accepted tuple injection payload"
+    TEST_FAILED=$((TEST_FAILED + 1))
+fi
+rm -f "${CFG10}"
+
+# Test 12: AE Title >16 chars is rejected; 16-char AE Title is accepted.
+TEST_TOTAL=$((TEST_TOTAL + 1))
+CFG11=$(mktemp)
+make_cfg > "${CFG11}"
+EXTRA_PEERS="long=AE123456789012345:h1:11114 maxae=AE12345678901234:h2:11115" bash "${INJECT}" "${CFG11}" 2>/dev/null
+if ! grep -q 'AE123456789012345' "${CFG11}" \
+   && grep -q 'maxae = (AE12345678901234, h2, 11115)' "${CFG11}"; then
+    print_pass "inject: enforces 16-char DICOM AE Title limit"
+    TEST_PASSED=$((TEST_PASSED + 1))
+else
+    print_fail "inject: failed 16-char AE Title check"
+    TEST_FAILED=$((TEST_FAILED + 1))
+fi
+rm -f "${CFG11}"
+
+# Test 13: malformed hostnames are rejected; valid peer still lands.
+TEST_TOTAL=$((TEST_TOTAL + 1))
+CFG12=$(mktemp)
+make_cfg > "${CFG12}"
+EXTRA_PEERS="b1=AE1:-bad:11114 b2=AE2:bad-:11114 b3=AE3:bad..host:11114 ok=GOODAE:peer.local:11116" bash "${INJECT}" "${CFG12}" 2>/dev/null
+if ! grep -qE '^(b1|b2|b3) = ' "${CFG12}" \
+   && grep -q 'ok = (GOODAE, peer.local, 11116)' "${CFG12}"; then
+    print_pass "inject: rejects malformed hostnames and keeps valid peer"
+    TEST_PASSED=$((TEST_PASSED + 1))
+else
+    print_fail "inject: malformed hostname handling failed"
+    TEST_FAILED=$((TEST_FAILED + 1))
+fi
+rm -f "${CFG12}"
+
 print_summary "Ad-hoc Peers"
 [ "${TEST_FAILED}" -eq 0 ]

@@ -516,6 +516,12 @@ for i in $(seq 1 "${MANIFEST_CR_COUNT}"); do
 done
 
 # ── Summary ──────────────────────────────────────────
+if [ "$(id -u)" -eq 0 ] \
+   && [[ "${HOST_UID:-}" =~ ^[0-9]+$ ]] \
+   && [[ "${HOST_GID:-}" =~ ^[0-9]+$ ]]; then
+    chown -R "${HOST_UID}:${HOST_GID}" "${OUTPUT_DIR}/ct" "${OUTPUT_DIR}/mr" "${OUTPUT_DIR}/cr"
+fi
+
 TOTAL=$(find "${OUTPUT_DIR}/ct" "${OUTPUT_DIR}/mr" "${OUTPUT_DIR}/cr" -name "*.dcm" | wc -l)
 echo "[generate-test-data] Generation complete: ${TOTAL} DICOM files"
 echo "[generate-test-data] CT: $(find "${OUTPUT_DIR}/ct" -name "*.dcm" | wc -l) files"
