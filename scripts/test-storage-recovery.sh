@@ -160,29 +160,181 @@ docker compose exec -T test-client sh -c '
 ' _ "${WORK}"
 verify
 
-# Verify OID_ROOT and WLM_STATION_AE re-seeding cleanly replaces prior seed and worklist state.
+# Verify SIGKILL during active C-STORE load preserves baseline instances & leaves PACS writable.
+docker compose exec -T test-client bash -s -- "${WORK}" <<'SIGKILL_PREP'
+set -euo pipefail
+source /tests/test-helpers.sh
+w="$1"
+rm -rf "${w}/sigkill-probes" "${w}/sigkill-load-started" "${w}/sigkill-load-stop" "${w}/sigkill-load.log"
+mkdir -p "${w}/sigkill-probes"
+n=0
+while IFS= read -r -d '' src; do
+    if [ "${n}" -lt 6 ]; then
+        n=$((n + 1))
+        dst="${w}/sigkill-probes/probe_${n}.dcm"
+        cp "${src}" "${dst}"
+        dcmodify -nb \
+            -i "(0010,0010)=SIGKILL^PROBE" \
+            -i "(0010,0020)=SIGKILL_${n}" \
+            -i "(0020,000d)=${MANIFEST_OID_ROOT}.99.${n}" \
+            -i "(0020,000e)=${MANIFEST_OID_ROOT}.99.${n}.1" \
+            -i "(0008,0018)=${MANIFEST_OID_ROOT}.99.${n}.1.1" \
+            "${dst}"
+    fi
+done < <(find "${w}/fixtures" -type f -name '*.dcm' -print0 | sort -z)
+[ "${n}" -eq 6 ]
+SIGKILL_PREP
+
+run_sigkill_worker() {
+    docker compose exec -T test-client bash -s -- "${WORK}" <<'SIGKILL_LOAD'
+set -euo pipefail
+w="$1"
+touch "${w}/sigkill-load-started"
+while [ ! -f "${w}/sigkill-load-stop" ]; do
+    rc=0
+    timeout 15 storescu -to 5 -ta 5 -td 5 \
+        -aet "${AE_TITLE:-TEST_SCU}" -aec "${PACS2_AE_TITLE:-DCMTK_PAC2}" \
+        +sd +r "${PACS2_HOST:-pacs-server-2}" "${PACS2_PORT:-${PACS_PORT:-11112}}" \
+        "${w}/sigkill-probes" >> "${w}/sigkill-load.log" 2>&1 || rc=$?
+    echo "rc=${rc}" >> "${w}/sigkill-load.log"
+    sleep 0.1
+done
+SIGKILL_LOAD
+}
+run_sigkill_worker &
+sigkill_pid=$!
+sigkill_ready=0
+for _ in $(seq 1 30); do
+    if docker compose exec -T test-client test -f "${WORK}/sigkill-load-started"; then
+        sigkill_ready=1
+        break
+    fi
+    sleep 0.5
+done
+test "${sigkill_ready}" -eq 1
+sleep 1
+docker compose kill -s SIGKILL pacs-server-2
+docker compose exec -T test-client touch "${WORK}/sigkill-load-stop"
+wait "${sigkill_pid}"
+docker compose up -d --no-build --wait --wait-timeout 120
+
+docker compose exec -T test-client bash -s -- "${WORK}" <<'POST_SIGKILL'
+set -euo pipefail
+source /tests/test-helpers.sh
+source /tests/integrity-helpers.sh
+w="$1"
+test -s "${w}/sigkill-load.log"
+orphans=$(find /dicom/secondary-db -type f -name '*.dcm' -size 0 2>/dev/null || true)
+test -z "${orphans}"
+while IFS= read -r -d '' f; do
+    dcmftest "${f}" >/dev/null 2>&1 || { echo "ERROR: corrupt dcm remaining: ${f}" >&2; exit 1; }
+done < <(find /dicom/secondary-db -type f -name '*.dcm' -print0)
+
+verify_instance_integrity "${w}/disjoint.tsv" "${w}/post-sigkill" \
+    "${PACS2_HOST:-pacs-server-2}" "${PACS2_PORT:-${PACS_PORT:-11112}}" "${PACS2_AE_TITLE:-DCMTK_PAC2}"
+
+# Confirm secondary PACS accepts fresh stores and queries after active-load SIGKILL.
+mkdir -p "${w}/post-crash-store"
+src=$(find "${w}/fixtures" -type f -name '*.dcm' -print -quit)
+cp "${src}" "${w}/post-crash-store/fresh.dcm"
+dcmodify -nb \
+    -i "(0010,0010)=POSTCRASH^OK" \
+    -i "(0010,0020)=POSTCRASH_01" \
+    -i "(0020,000d)=${MANIFEST_OID_ROOT}.99.999" \
+    -i "(0020,000e)=${MANIFEST_OID_ROOT}.99.999.1" \
+    -i "(0008,0018)=${MANIFEST_OID_ROOT}.99.999.1.1" \
+    "${w}/post-crash-store/fresh.dcm"
+store_out=$(storescu -v -to 5 -aet "${AE_TITLE:-TEST_SCU}" -aec "${PACS2_AE_TITLE:-DCMTK_PAC2}" \
+    "${PACS2_HOST:-pacs-server-2}" "${PACS2_PORT:-${PACS_PORT:-11112}}" \
+    "${w}/post-crash-store/fresh.dcm" 2>&1)
+grep -Eq 'Store Response.*Success' <<<"${store_out}"
+find_out=$(findscu -v -S -to 5 -aet "${AE_TITLE:-TEST_SCU}" -aec "${PACS2_AE_TITLE:-DCMTK_PAC2}" \
+    "${PACS2_HOST:-pacs-server-2}" "${PACS2_PORT:-${PACS_PORT:-11112}}" \
+    -k QueryRetrieveLevel=STUDY -k "StudyInstanceUID=${MANIFEST_OID_ROOT}.99.999" 2>&1 | tr -d '\0')
+grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${find_out}"
+test "$(count_find_responses "${find_out}")" -eq 1
+echo "PASS: active-load SIGKILL recovered with 0 orphans, 65 baseline instances intact, and PACS writable"
+POST_SIGKILL
+
+# Verify OID_ROOT and WLM_STATION_AE re-seeding quarantines corrupt .dcm files,
+# preserves externally stored non-seed studies, and cleanly replaces prior seed state.
 docker compose exec -T pacs-server sh -c 'find /dicom/db -mindepth 1 -delete 2>/dev/null || true'
 GENERATE_TEST_DATA=true OID_ROOT=1.2.826.0.1.3680043.8.499 WLM_STATION_AE=MODALITY01 \
     docker compose up -d --no-build --force-recreate --wait --wait-timeout 120 pacs-server mwl-server
-GENERATE_TEST_DATA=true OID_ROOT=2.25.44401 WLM_STATION_AE=MODALITY99 \
-    docker compose up -d --no-build --force-recreate --wait --wait-timeout 120 pacs-server mwl-server
-docker compose exec -T test-client bash -s <<'RESEED'
+
+docker compose exec -T test-client bash -s -- "${WORK}" <<'EXT_SEED'
 set -euo pipefail
 source /tests/test-helpers.sh
-my_ae="${AE_TITLE:-TEST_SCU}"
+w="$1"
+mkdir -p "${w}/ext-study"
+cat > "${w}/ext-study/ext.dump" <<'EOF'
+(0008,0016) UI [1.2.840.10008.5.1.4.1.1.7]
+(0008,0018) UI [2.25.88801.1.1.1]
+(0008,0020) DA [20250201]
+(0008,0030) TM [100000]
+(0008,0050) SH [ACC_EXT]
+(0008,0060) CS [OT]
+(0008,1030) LO [External Preserved Study]
+(0010,0010) PN [EXTERNAL^SURVIVED]
+(0010,0020) LO [EXT_KEEP]
+(0020,000d) UI [2.25.88801.1]
+(0020,000e) UI [2.25.88801.1.1]
+(0020,0010) SH [EXT01]
+(0020,0011) IS [1]
+(0020,0013) IS [1]
+EOF
+dump2dcm "${w}/ext-study/ext.dump" "${w}/ext-study/ext.dcm"
+ext_store=$(storescu -v -to 5 -aet "${AE_TITLE:-TEST_SCU}" -aec "${PACS_AE_TITLE:-DCMTK_PACS}" \
+    "${PACS_HOST:-pacs-server}" "${PACS_PORT:-11112}" "${w}/ext-study/ext.dcm" 2>&1)
+grep -Eq 'Store Response.*Success' <<<"${ext_store}"
+EXT_SEED
 
-pacs_out=$(findscu -v -S -aet "${my_ae}" -aec "${PACS_AE_TITLE:-DCMTK_PACS}" \
+docker compose exec -T pacs-server sh -c '
+    ae_dir="/dicom/db/${AE_TITLE}"
+    printf "NOT_A_DICOM_FILE_PAYLOAD\n" > "${ae_dir}/CT_bad_header.dcm"
+    perl -e "print \"\0\" x 128, \"DICM\", pack(\"vvA2v\", 0x0002, 0x0010, \"UI\", 64), \"1.2.8\"" > "${ae_dir}/CT_truncated_body.dcm"
+'
+
+GENERATE_TEST_DATA=true OID_ROOT=2.25.44401 WLM_STATION_AE=MODALITY99 \
+    docker compose up -d --no-build --force-recreate --wait --wait-timeout 120 pacs-server mwl-server
+docker compose exec -T test-client bash -s -- "${WORK}" <<'RESEED'
+set -euo pipefail
+source /tests/test-helpers.sh
+w="$1"
+my_ae="${AE_TITLE:-TEST_SCU}"
+pacs1_ae="${PACS_AE_TITLE:-DCMTK_PACS}"
+db1="/dicom/primary-db/${pacs1_ae}"
+
+test ! -e "${db1}/CT_bad_header.dcm"
+test ! -e "${db1}/CT_truncated_body.dcm"
+test -s "${db1}/.corrupt/CT_bad_header.dcm.corrupt"
+test -s "${db1}/.corrupt/CT_truncated_body.dcm.corrupt"
+
+pacs_out=$(findscu -v -S -aet "${my_ae}" -aec "${pacs1_ae}" \
     "${PACS_HOST:-pacs-server}" "${PACS_PORT:-11112}" \
     -k QueryRetrieveLevel=STUDY -k "0020,000D" 2>&1 | tr -d '\0')
 grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${pacs_out}"
 pacs_studies=$(count_find_responses "${pacs_out}")
-test "${pacs_studies}" -eq 3
+test "${pacs_studies}" -eq 4
 pacs_new_oid=$(grep -cE '\(0020,000[dD]\).*\[2\.25\.44401\.' <<<"${pacs_out}" || true)
 test "${pacs_new_oid}" -eq 3
+pacs_ext=$(grep -cE '\(0020,000[dD]\).*\[2\.25\.88801\.1\]' <<<"${pacs_out}" || true)
+test "${pacs_ext}" -eq 1
 if grep -q '1\.2\.826\.0\.1\.3680043\.8\.499\.' <<<"${pacs_out}"; then
     echo "ERROR: stale default OID_ROOT study remains in pacs-server after re-seed" >&2
     exit 1
 fi
+
+mkdir -p "${w}/ext-get"
+get_out=$(timeout 30 getscu -v -S -to 5 -aet "${my_ae}" -aec "${pacs1_ae}" \
+    -od "${w}/ext-get" "${PACS_HOST:-pacs-server}" "${PACS_PORT:-11112}" \
+    -k QueryRetrieveLevel=STUDY -k "StudyInstanceUID=2.25.88801.1" 2>&1)
+grep -Eq 'Received C-GET Response \(Success\)' <<<"${get_out}"
+ext_recv=$(find "${w}/ext-get" -type f -print -quit)
+test -s "${ext_recv}"
+ext_dump=$(dcmdump -Qn +P 0010,0010 +P 0008,0018 "${ext_recv}")
+grep -q 'EXTERNAL\^SURVIVED' <<<"${ext_dump}"
+grep -q '2\.25\.88801\.1\.1\.1' <<<"${ext_dump}"
 
 mwl_out=$(findscu -v -W -aet "${my_ae}" -aec "${WLM_AE_TITLE:-DCMTK_WLM}" \
     "${WLM_HOST:-mwl-server}" "${WLM_PORT:-11112}" \
@@ -198,8 +350,8 @@ if grep -qE '(MODALITY01|1\.2\.826\.0\.1\.3680043\.8\.499\.)' <<<"${mwl_out}"; t
     echo "ERROR: stale default worklist items remain in mwl-server after re-seed" >&2
     exit 1
 fi
-echo "PASS: OID_ROOT and WLM_STATION_AE re-seed cleanly replaced PACS and MWL state"
+echo "PASS: corrupt .dcm quarantine, external study preservation, and OID_ROOT/WLM_STATION_AE re-seed verified"
 RESEED
 
 rm -f "${LOG}"
-echo 'PASS: concurrent storage, bidirectional C-MOVE, aborted/crash-orphan cleanup, live-load restart, OID_ROOT/MWL re-seed, and idle SIGKILL recovery'
+echo 'PASS: concurrent storage, bidirectional C-MOVE, aborted/crash-orphan & corrupt quarantine, live-load restart & SIGKILL, external study preservation, and OID_ROOT/MWL re-seed'
