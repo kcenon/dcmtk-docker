@@ -124,29 +124,30 @@ openssl x509 -req -in "${TMPEXT}/client.csr" \
     -extfile "${TMPEXT}/client.ext" \
     -out "${TMPEXT}/client-cert.pem" -days "${DAYS}" 2>/dev/null
 
-chmod 0600 "${TMPEXT}/server-key.pem"
-chmod 0640 "${TMPEXT}/client-key.pem"
-chmod 0644 "${TMPEXT}/ca-cert.pem" "${TMPEXT}/server-cert.pem" "${TMPEXT}/client-cert.pem"
+install_atomic() {
+    local mode="$1" src="$2" dst_dir="$3" dst_name="$4" tmp_dst
+    tmp_dst=$(mktemp "${dst_dir}/.${dst_name}.tmp.XXXXXX")
+    if ! { cp "${src}" "${tmp_dst}" && chmod "${mode}" "${tmp_dst}" && mv -f "${tmp_dst}" "${dst_dir}/${dst_name}"; }; then
+        rm -f "${tmp_dst}"
+        return 1
+    fi
+}
 
-cp "${TMPEXT}/ca-cert.pem" "${SERVER_DIR}/ca-cert.pem"
-mv -f "${TMPEXT}/server-key.pem" "${SERVER_DIR}/server-key.pem"
-mv -f "${TMPEXT}/server-cert.pem" "${SERVER_DIR}/server-cert.pem"
-chmod 0600 "${SERVER_DIR}/server-key.pem"
-chmod 0644 "${SERVER_DIR}/ca-cert.pem" "${SERVER_DIR}/server-cert.pem"
-printf '%s\n' "${SAN_SIG}" > "${SERVER_DIR}/.san.sig"
-chmod 0644 "${SERVER_DIR}/.san.sig"
+printf '%s\n' "${SAN_SIG}" > "${TMPEXT}/.san.sig"
 
-mv -f "${TMPEXT}/client-key.pem" "${CLIENT_DIR}/client-key.pem"
-mv -f "${TMPEXT}/client-cert.pem" "${CLIENT_DIR}/client-cert.pem"
-chmod 0640 "${CLIENT_DIR}/client-key.pem"
-chmod 0644 "${CLIENT_DIR}/client-cert.pem"
+install_atomic 0644 "${TMPEXT}/ca-cert.pem" "${SERVER_DIR}" "ca-cert.pem"
+install_atomic 0600 "${TMPEXT}/server-key.pem" "${SERVER_DIR}" "server-key.pem"
+install_atomic 0644 "${TMPEXT}/server-cert.pem" "${SERVER_DIR}" "server-cert.pem"
+install_atomic 0644 "${TMPEXT}/.san.sig" "${SERVER_DIR}" ".san.sig"
+
+install_atomic 0640 "${TMPEXT}/client-key.pem" "${CLIENT_DIR}" "client-key.pem"
+install_atomic 0644 "${TMPEXT}/client-cert.pem" "${CLIENT_DIR}" "client-cert.pem"
 
 rm -f "${SERVER_DIR}/ca-key.pem" "${CLIENT_DIR}/ca-key.pem" \
       "${SERVER_DIR}/ca-cert.srl" "${CLIENT_DIR}/ca-cert.srl"
 
 if [ "${CLIENT_DIR}" != "${SERVER_DIR}" ]; then
-    cp "${TMPEXT}/ca-cert.pem" "${CLIENT_DIR}/ca-cert.pem"
-    chmod 0644 "${CLIENT_DIR}/ca-cert.pem"
+    install_atomic 0644 "${TMPEXT}/ca-cert.pem" "${CLIENT_DIR}" "ca-cert.pem"
     rm -f "${CLIENT_DIR}/server-key.pem" "${CLIENT_DIR}/server-cert.pem"
 fi
 

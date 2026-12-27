@@ -2,7 +2,7 @@
 doc_id: "DCM-INTR-001"
 doc_title: "Ecosystem Integration - dcmtk-docker"
 doc_version: "1.0.0"
-doc_date: "2026-12-22"
+doc_date: "2026-12-28"
 doc_status: "Released"
 project: "dcmtk-docker"
 category: "INTR"

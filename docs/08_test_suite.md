@@ -2,7 +2,7 @@
 doc_id: "DCM-QUAL-001"
 doc_title: "Test Suite"
 doc_version: "1.0.0"
-doc_date: "2026-12-21"
+doc_date: "2026-12-28"
 doc_status: "Released"
 project: "dcmtk-docker"
 category: "QUAL"
@@ -59,6 +59,7 @@ outgoing proposals and defaults to `uncompressed`.
 | `jpeg-lossless` | 1.2.840.10008.1.2.4.70 | `dcmcjpeg +e1` / `dcmdjpeg` | `+xs` / `-xs` |
 | `jpeg-ls-lossless` | 1.2.840.10008.1.2.4.80 | `dcmcjpls +el` / `dcmdjpls` | `+xt` / `-xt` |
 | `rle-lossless` | 1.2.840.10008.1.2.5 | `dcmcrle` / `dcmdrle` | `+xr` / `-xr` |
+| `deflated` | 1.2.840.10008.1.2.1.99 | `dcmconv +td` / `dcmconv +te` | `+xd` / `-xd` |
 
 Persist the setting in `.env`, then recreate the services:
 
@@ -70,14 +71,17 @@ docker compose up -d --build --wait
 ./pacs.sh test transfer-syntax
 ```
 
-The suite uses the corresponding codec (not `dcmconv`), requires PixelData,
+The suite uses the corresponding lossless codec (`dcmcjpeg`/`dcmcjpls`/`dcmcrle`,
+or `dcmconv +td`/`+te` for `deflated`), requires PixelData,
 checks the encoded TransferSyntaxUID, and proves the actual accepted C-STORE
 syntax using one combined presentation context. The stored object must have
 the selected syntax and its decoded SOP UID, selected metadata, and full
 PixelData must match the original. With a matching outgoing preference, an
 IMAGE-level C-MOVE must also deliver exactly one object in that syntax. The
 original uncompressed instance is restored, including on failure, so later
-suites retain their fixture catalog. `/tmp/transfer-syntax-*` retains evidence.
+suites retain their fixture catalog. `/tmp/transfer-syntax-*` retains the latest
+run's evidence (prior `/tmp/transfer-syntax-*` directories are pruned at suite
+start so repeated runs cannot fill the `256m` `/tmp` tmpfs).
 CI runs the complete suite once per incoming preset, including uncompressed
 retrieval, then recreates the PACS with the matching outgoing preference and
 runs the compressed C-MOVE check:
@@ -169,7 +173,9 @@ container recreation with `GENERATE_TEST_DATA=false` (confirming
 volumes retained, an idle secondary `SIGKILL`, direct corrupt `index.dat`
 auto-recovery, truncated `index.dat` + collision-safe `.corrupt` sibling
 reconciliation, corrupt non-zero `.dcm` quarantine (bad Part 10 headers +
-truncated bodies moved to `.corrupt/`), external non-seed study preservation
+truncated bodies moved to `.corrupt/`), recursive `seed/` corruption
+self-healing (both bad header on normal restart and truncated body with corrupt
+`index.dat`), external non-seed study preservation
 (`C-FIND` + `getscu` round-trip), and live `OID_ROOT`/`WLM_STATION_AE`
 re-seeding across `pacs-server` and `mwl-server`. It verifies the complete
 instance set after recovery events (while `index.dat` itself uses file locking
@@ -397,8 +403,9 @@ nonexistent zero-match study with `getscu` into fresh directories, requires fina
 DIMSE Success, checks exact instance counts against `fixture-manifest.sh`, and
 compares every SOP UID, selected metadata field, and full PixelData against
 the source fixtures.
-Evidence remains under `/tmp/c-get-*`. Repeated runs use separate directories,
-so prior files cannot satisfy a failed retrieval.
+Evidence remains under `/tmp/c-get-*` for the latest run (prior `/tmp/c-get-*`
+directories are pruned at suite start to bound `/tmp` tmpfs usage, and each run
+uses a fresh directory so prior files cannot satisfy a failed retrieval).
 
 C-GET carries the storage sub-operations over the requesting association; it
 needs no C-MOVE destination entry or separate receiver listener. The suite is
@@ -408,8 +415,11 @@ when run alone. Metadata-only fixtures are supported; enabling
 
 In addition, `tests/test-find.sh` covers both Patient Root (`-P`) and Study
 Root (`-S`) across `PATIENT`/`STUDY`/`SERIES`/`IMAGE` levels, `?` single-char
-wildcards, `AccessionNumber`, and open-ended date ranges (`20240201-`), while
-`tests/test-move.sh` covers `STUDY`/`SERIES`/`IMAGE` C-MOVE retrieval and
+wildcards, `AccessionNumber`, and open-ended date ranges (`20240201-`),
+`tests/test-worklist.sh` covers Modality Worklist (`wlmscpfs`) universal,
+`Modality`, `ScheduledStationAETitle`, SPS `ScheduledProcedureStepStartDate`
+closed range, `PatientName` wildcard, `AccessionNumber`, and zero-match queries,
+while `tests/test-move.sh` covers `STUDY`/`SERIES`/`IMAGE` C-MOVE retrieval and
 `MoveDestinationUnknown` rejection.
 
 ## Deep protocol and capability coverage
@@ -440,9 +450,12 @@ skipping cleartext-only `movescu` checks):
 - **List-of-UID, DA/TM ranges & `C-FIND-CANCEL`**: `\`-delimited multi-UID
   queries, `PatientBirthDate` / `StudyTime` closed range matching, and early
   query cancellation via `findscu --cancel 1` (`FE00`).
-- **Patient Root (`-P`) C-GET, negative rejections, duplicate overwrite & burst concurrency**:
+- **Patient Root (`-P`) C-GET, negative rejections, duplicate overwrite, burst concurrency & storage quota boundaries**:
   retrieves `PROTO_RGB` via Patient Root `-P` `C-GET`, rejects unsupported
   compressed transfer syntaxes, unrecognized SOP Class UIDs, and invalid
   `QueryRetrieveLevel=INVALID_LEVEL`, verifies duplicate `SOPInstanceUID` overwrite
-  semantics, and exercises a 12-association concurrent `C-ECHO` + `C-FIND` burst
-  within `MAX_ASSOCIATIONS=16`.
+  semantics, exercises a 12-association concurrent `C-ECHO` + `C-FIND` burst
+  within `MAX_ASSOCIATIONS=16`, and verifies `AETable` storage quota enforcement
+  (`MaxStudies=2` FIFO oldest-study eviction and `MaxBytesPerStudy=16kb`
+  `0xA700` `OutOfResources` refusal preserving existing studies) on an ephemeral
+  container-local `dcmqrscp`.

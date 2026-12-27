@@ -2,7 +2,7 @@
 doc_id: "DCM-SECU-001"
 doc_title: "Security Notes"
 doc_version: "1.0.0"
-doc_date: "2026-12-21"
+doc_date: "2026-12-28"
 doc_status: "Released"
 project: "dcmtk-docker"
 category: "SECU"
@@ -79,15 +79,19 @@ Container and CI security defaults applied in this repository:
 - **Supply chain & vulnerability scanning**: `Dockerfile` pins
   `debian:trixie-slim` by digest and applies apt upgrades; repository GitHub
   Actions policy restricts external actions to `allowed_actions: selected` plus
-  `sha_pinning_required: true` (enforced via `.github/workflows/static-analysis.yml`),
+  `sha_pinning_required: true` (enforced via `.github/workflows/static-analysis.yml`
+  alongside composite-action ShellCheck),
   `doc-audit.yml` hash-pins Python dependencies (`--require-hashes`),
   `.github/actions/verify-image-hygiene` checks non-root UID/GID, symlinks,
   excluded host scripts, and `dpkg-manifest-<arch>.txt`, native `amd64` +
-  `arm64` Trivy `CRITICAL`/`HIGH` scans (visibility + fixable gates) upload
-  SPDX SBOMs and publish SARIF findings to GitHub Code Scanning across `main`
-  pushes, release tags, and weekly `security-scan.yml` runs, `test-isolation.yml`
-  executes runtime tests on both `amd64` and `arm64`, and tagged releases publish
-  signed provenance and per-arch SPDX SBOM attestations. See
+  `arm64` Trivy `CRITICAL`/`HIGH` scans (visibility + fixable gates across PR
+  CI, `main` pushes, release tags, and weekly `security-scan.yml`) upload SPDX
+  SBOMs and publish `CRITICAL,HIGH`-filtered SARIF findings
+  (`limit-severities-for-sarif: true`) to GitHub Code Scanning, `release-image.yml`
+  gates `v*` tag pushes via `verify-tag` (`VERSION`/`CHANGELOG.md`/`origin/main`
+  ancestry, paired with the immutable `Protect release tags` ruleset), and tagged
+  releases publish signed provenance and per-arch SPDX SBOM attestations via
+  `actions/attest`. See
   [SECURITY.md](../SECURITY.md#upstream-unfixed-cve-triage) for unfixed
   upstream CVE triage policy.
 
@@ -99,21 +103,26 @@ For any deployment beyond an isolated test network, also apply:
   `docker-compose.tls.yml` for incoming mTLS associations (`+tls` / `+cf` / `-rc`
   with X.509 v3 SAN/KU/EKU certificates synchronized via `flock`; the ephemeral
   CA private key is destroyed immediately after signing and never persisted to
-  `tls-certs` or `tls-client-certs`, `0600` `server-key.pem` stays in `tls-certs`,
-  and `test-client` mounts only `tls-client-certs` with a `0640` client key).
-  `scripts/gen-certs.sh` validates both `DNS:` and `IP Address:` SANs (supporting
-  IP-only `TLS_SERVER_SAN` values without redundant regeneration) and regenerates
-  certificates automatically if near expiry, on `TLS_SERVER_SAN` changes, or if
-  legacy `ca-key.pem` is detected. PACS containers use
-  `/usr/local/bin/healthcheck-pacs.sh`, which enforces hostname/IP verification
-  (`-verify_hostname localhost` or `-verify_ip 127.0.0.1` alongside
-  `-verify_return_error`) under mTLS and preserves `pacs-server`'s `180s`
-  `start_period`, so `-f docker-compose.restricted.yml` and
-  `-f docker-compose.tls.yml` stack in either order without downgrading
-  healthchecks. Replace the generated test CA/certificates for production.
-  Outgoing C-MOVE sub-associations, `movescu`, and `wlmscpfs` remain cleartext
-  in DCMTK 3.6.9. Protect those paths with network isolation or a separately
-  managed secure tunnel.
+  `tls-certs` or `tls-client-certs`, `gen-certs.sh` installs every PEM and
+  `.san.sig` file atomically via same-volume `mktemp` + `chmod` + `mv -f`,
+  `0600` `server-key.pem` stays in `tls-certs`, and `test-client` mounts only
+  `tls-client-certs` with a `0640` client key). All three TLS SCPs intentionally
+  share a single test-harness PKI volume boundary (`tls-certs` /
+  `tls-client-certs`); replace with per-service externally issued certificates
+  for production. `scripts/gen-certs.sh` validates both `DNS:` and `IP Address:`
+  SANs (supporting IP-only `TLS_SERVER_SAN` values without redundant
+  regeneration) and regenerates certificates automatically if near expiry, on
+  `TLS_SERVER_SAN` changes, or if legacy `ca-key.pem` is detected. PACS
+  containers use `/usr/local/bin/healthcheck-pacs.sh`, which enforces
+  delimiter-anchored hostname/IP verification (`-verify_hostname localhost` or
+  `-verify_ip 127.0.0.1` alongside `-verify_return_error`) under mTLS and
+  preserves `pacs-server`'s `180s` `start_period`, so
+  `-f docker-compose.restricted.yml` and `-f docker-compose.tls.yml` stack in
+  either order without downgrading healthchecks, and `tests/test-tls.sh`
+  verifies live `-verify_hostname` SAN matching against `pacs-server`,
+  `pacs-server-2`, and `storescp-receiver`. Outgoing C-MOVE sub-associations,
+  `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9. Protect those paths
+  with network isolation or a separately managed secure tunnel.
 - **Audit logging**: Set `LOG_LEVEL=info` (or `debug` during incident
   triage) and forward `dcmqrscp` logs to a central log store. Alert on
   rejected associations.

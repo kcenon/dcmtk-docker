@@ -564,7 +564,14 @@ cmd_clean_data() {
 }
 
 cmd_echo() {
-    local host="${1:-localhost}"
+    local bind_addr default_host="localhost"
+    bind_addr=$(read_env_value "PACS_BIND_ADDR" "127.0.0.1")
+    if [ -n "${bind_addr}" ] && ! is_loopback_host "${bind_addr}" \
+       && [ "${bind_addr}" != "0.0.0.0" ] && [ "${bind_addr}" != "::" ]; then
+        default_host="${bind_addr}"
+    fi
+
+    local host="${1:-${default_host}}"
     local port="${2:-}"
     local called_ae="${3:-}"
     local calling_ae="${4:-}"
@@ -582,12 +589,17 @@ cmd_echo() {
     internal_port=$(read_env_value "DICOM_PORT" "11112")
     [ -n "${port}" ] || port="${pacs1_host_port}"
 
+    local is_local_bind=false
+    if is_loopback_host "${host}" || { [ -n "${bind_addr}" ] && [ "${host}" = "${bind_addr}" ]; }; then
+        is_local_bind=true
+    fi
+
     if [ -z "${called_ae}" ]; then
-        if is_loopback_host "${host}" && [ "${port}" = "${pacs2_host_port}" ]; then
+        if [ "${is_local_bind}" = true ] && [ "${port}" = "${pacs2_host_port}" ]; then
             called_ae="${pacs2_ae}"
-        elif is_loopback_host "${host}" && [ "${port}" = "${storescp_host_port}" ]; then
+        elif [ "${is_local_bind}" = true ] && [ "${port}" = "${storescp_host_port}" ]; then
             called_ae="${storescp_ae}"
-        elif is_loopback_host "${host}" && [ "${port}" = "${wlm_host_port}" ]; then
+        elif [ "${is_local_bind}" = true ] && [ "${port}" = "${wlm_host_port}" ]; then
             called_ae="${wlm_ae}"
         else
             called_ae="${pacs1_ae}"
@@ -612,7 +624,7 @@ cmd_echo() {
     local target_host="${host}"
     local target_port="${port}"
     local is_wlm=false
-    if is_loopback_host "${host}"; then
+    if [ "${is_local_bind}" = true ]; then
         case "${port}" in
             "${pacs1_host_port}") target_host="pacs-server"; target_port="${internal_port}" ;;
             "${pacs2_host_port}") target_host="pacs-server-2"; target_port="${internal_port}" ;;
@@ -784,9 +796,13 @@ cmd_add_peer() {
     else
         newval="${entry}"
     fi
+    local env_line_val="${newval}"
+    if [[ "${newval}" == *" "* ]]; then
+        env_line_val="\"${newval}\""
+    fi
     local env_tmp
     env_tmp=$(mktemp .env.tmp.XXXXXX)
-    if awk -v newval="${newval}" '
+    if awk -v newval="${env_line_val}" '
         BEGIN { replaced = 0 }
         !replaced && $0 ~ /^[[:space:]]*EXTRA_PEERS=/ {
             print "EXTRA_PEERS=" newval

@@ -404,5 +404,49 @@ fi
 echo "PASS: corrupt .dcm quarantine, external study preservation, and OID_ROOT/WLM_STATION_AE re-seed verified"
 RESEED
 
+# Verify recursive seed/ corruption self-healing (bad header + truncated body with corrupt index.dat).
+docker compose exec -T pacs-server sh -c '
+    ae_dir="/dicom/db/${AE_TITLE}"
+    printf "CORRUPT_SEED_HEADER\n" > "${ae_dir}/seed/ct/ct_pat001_1.dcm"
+'
+GENERATE_TEST_DATA=true OID_ROOT=2.25.44401 WLM_STATION_AE=MODALITY99 \
+    docker compose restart -t 10 pacs-server
+GENERATE_TEST_DATA=true OID_ROOT=2.25.44401 WLM_STATION_AE=MODALITY99 \
+    docker compose up -d --no-build --wait --wait-timeout 120 pacs-server
+
+docker compose exec -T pacs-server sh -c '
+    ae_dir="/dicom/db/${AE_TITLE}"
+    perl -e "print \"\0\" x 128, \"DICM\", pack(\"vvA2v\", 0x0002, 0x0010, \"UI\", 64), \"1.2.8\"" > "${ae_dir}/seed/mr/mr_pat002_s1_1.dcm"
+    printf "CORRUPT_INDEX_AFTER_SEED_TRUNC\n" > "${ae_dir}/index.dat"
+'
+GENERATE_TEST_DATA=true OID_ROOT=2.25.44401 WLM_STATION_AE=MODALITY99 \
+    docker compose restart -t 10 pacs-server
+GENERATE_TEST_DATA=true OID_ROOT=2.25.44401 WLM_STATION_AE=MODALITY99 \
+    docker compose up -d --no-build --wait --wait-timeout 120 pacs-server
+
+docker compose exec -T test-client bash -s -- "${WORK}" <<'SEED_HEAL'
+set -euo pipefail
+source /tests/test-helpers.sh
+my_ae="${AE_TITLE:-TEST_SCU}"
+pacs1_ae="${PACS_AE_TITLE:-DCMTK_PACS}"
+db1="/dicom/primary-db/${pacs1_ae}"
+
+test -s "${db1}/.corrupt/ct_pat001_1.dcm.corrupt"
+test -s "${db1}/.corrupt/mr_pat002_s1_1.dcm.corrupt"
+seed_count=$(find "${db1}/seed" -type f -name '*.dcm' | wc -l | tr -d ' ')
+test "${seed_count}" -eq 13
+dcmftest "${db1}/seed/ct/ct_pat001_1.dcm" >/dev/null
+dcmftest "${db1}/seed/mr/mr_pat002_s1_1.dcm" >/dev/null
+
+pacs_out=$(findscu -v -S -aet "${my_ae}" -aec "${pacs1_ae}" \
+    "${PACS_HOST:-pacs-server}" "${PACS_PORT:-11112}" \
+    -k QueryRetrieveLevel=STUDY -k "0020,000D" 2>&1 | tr -d '\0')
+grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${pacs_out}"
+test "$(count_find_responses "${pacs_out}")" -eq 4
+test "$(grep -cE '\(0020,000[dD]\).*\[2\.25\.44401\.' <<<"${pacs_out}" || true)" -eq 3
+test "$(grep -cE '\(0020,000[dD]\).*\[2\.25\.88801\.1\]' <<<"${pacs_out}" || true)" -eq 1
+echo "PASS: recursive seed/ corruption quarantined, self-healed to 13 valid fixtures, and external study preserved"
+SEED_HEAL
+
 rm -f "${LOG}"
-echo 'PASS: concurrent storage, bidirectional C-MOVE, aborted/crash-orphan & corrupt quarantine, live-load restart & SIGKILL, external study preservation, and OID_ROOT/MWL re-seed'
+echo 'PASS: concurrent storage, bidirectional C-MOVE, aborted/crash-orphan & corrupt quarantine, recursive seed self-healing, live-load restart & SIGKILL, external study preservation, and OID_ROOT/MWL re-seed'

@@ -54,6 +54,7 @@ configure_transfer_syntax() {
         jpeg-lossless)    INCOMING_TS=(+xs) ;;
         jpeg-ls-lossless) INCOMING_TS=(+xt) ;;
         rle-lossless)     INCOMING_TS=(+xr) ;;
+        deflated)         INCOMING_TS=(+xd) ;;
         *) log_error "Invalid DICOM_TRANSFER_SYNTAX: ${DICOM_TRANSFER_SYNTAX}"; exit 1 ;;
     esac
     case "${DICOM_MOVE_TRANSFER_SYNTAX:-uncompressed}" in
@@ -61,6 +62,7 @@ configure_transfer_syntax() {
         jpeg-lossless)    OUTGOING_TS=(-xs) ;;
         jpeg-ls-lossless) OUTGOING_TS=(-xt) ;;
         rle-lossless)     OUTGOING_TS=(-xr) ;;
+        deflated)         OUTGOING_TS=(-xd) ;;
         *) log_error "Invalid DICOM_MOVE_TRANSFER_SYNTAX: ${DICOM_MOVE_TRANSFER_SYNTAX}"; exit 1 ;;
     esac
 
@@ -164,12 +166,16 @@ start_pacs_server() {
             if [ -s "$marker" ]; then
                 current_sig=$(cat "$marker" 2>/dev/null || true)
             fi
-            if [ "${current_sig}" = "${sig}" ]; then
+            if [ "${current_sig}" = "${sig}" ] && [ "${PACS_SEED_DAMAGED:-0}" -eq 0 ]; then
                 log_info "Skipping seed regeneration; seed signature matches at ${marker}"
             elif [ ! -x /usr/local/bin/generate-test-data.sh ]; then
                 log_info "generate-test-data.sh not found, skipping seed generation"
             else
-                if [ -n "${current_sig}" ]; then
+                if [ "${current_sig}" = "${sig}" ]; then
+                    log_warn "Seed directory corruption detected; regenerating seed fixtures and index.dat..."
+                    rm -rf "${seed_dir}"
+                    PACS_SEED_DAMAGED=0
+                elif [ -n "${current_sig}" ]; then
                     log_info "Seed signature changed (${current_sig} -> ${sig}); rebuilding seed fixtures and index.dat..."
                     rm -rf "${seed_dir}"
                 fi
@@ -183,8 +189,11 @@ start_pacs_server() {
                 fi
                 log_info "Registering DICOM files with PACS database (${dcm_count} seed files)..."
                 if rebuild_pacs_index "${ae_dir}" "seed registration (${dcm_count} seed files)"; then
-                    printf '%s\n' "${sig}" > "$marker"
-                    log_info "Indexing complete; marker signature written to ${marker}"
+                    local tmp_marker
+                    tmp_marker=$(mktemp "${ae_dir}/.indexed.tmp.XXXXXX")
+                    printf '%s\n' "${sig}" > "${tmp_marker}"
+                    mv -f "${tmp_marker}" "$marker"
+                    log_info "Indexing complete; marker signature written atomically to ${marker}"
                     index_rebuilt=true
                 else
                     exit 1

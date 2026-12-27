@@ -72,6 +72,7 @@ echo "  Source instance: ${SOURCE_FILE}"
 echo ""
 
 # ── Workspace ─────────────────────────────────────────
+rm -rf "${TMPDIR:-/tmp}"/transfer-syntax-* /tmp/transfer-syntax-* 2>/dev/null || true
 WORKDIR=$(mktemp -d -t transfer-syntax-XXXXXX)
 echo "Transfer syntax evidence: ${WORKDIR}"
 RESTORE_NEEDED=false

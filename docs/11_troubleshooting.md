@@ -2,7 +2,7 @@
 doc_id: "DCM-GUID-005"
 doc_title: "Troubleshooting"
 doc_version: "1.0.0"
-doc_date: "2026-12-21"
+doc_date: "2026-12-28"
 doc_status: "Released"
 project: "dcmtk-docker"
 category: "GUID"
@@ -44,13 +44,14 @@ C-MOVE requires the destination AE to be registered in the PACS HostTable.
 ## "No such SOP Class" / Transfer syntax errors
 
 Uncompressed transfer is the default. Set `DICOM_TRANSFER_SYNTAX` to
-`jpeg-lossless`, `jpeg-ls-lossless`, or `rle-lossless` to negotiate the
-corresponding compressed syntax. See [Lossless transfer syntax presets](09_configuration.md#lossless-transfer-syntax-presets)
+`jpeg-lossless`, `jpeg-ls-lossless`, `rle-lossless`, or `deflated` to negotiate
+the corresponding compressed syntax. See [Lossless transfer syntax presets](09_configuration.md#lossless-transfer-syntax-presets)
 for the incoming and outgoing options.
 
 If the sender and receiver cannot negotiate the file's syntax, decompress it
-before storing it. Use the decoder that matches the compression because
-`dcmconv` cannot decode compressed pixel data:
+before storing it. Use `dcmconv +te` for Deflated Explicit VR Little Endian, or
+the decoder that matches pixel compression (`dcmdjpeg`, `dcmdjpls`, `dcmdrle`)
+because `dcmconv` cannot decode compressed pixel data:
 
 ```bash
 # JPEG (use dcmdjpls for JPEG-LS and dcmdrle for RLE)

@@ -31,9 +31,11 @@ compress_source() {
     }
     cp "${SOURCE_FILE}" "${WORKDIR}/original/source.dcm" || return 1
     dicom_manifest "${WORKDIR}/original.tsv" "${WORKDIR}/original" || return 1
-    timeout 30 "${COMPRESSOR[@]}" +un "${SOURCE_FILE}" "${WORKDIR}/compressed.dcm" \
+    timeout 30 "${COMPRESSOR[@]}" ${COMPRESS_UID_ARGS[@]+"${COMPRESS_UID_ARGS[@]}"} \
+        "${SOURCE_FILE}" "${WORKDIR}/compressed.dcm" \
         > "${WORKDIR}/codec.log" 2>&1 || return 1
-    # Never add an extra SOP to the fixture catalog. Lossless codecs support +un.
+    # Never add an extra SOP to the fixture catalog. Lossless codecs use +un;
+    # dcmconv preserves SOPInstanceUID natively.
     local uid expected
     expected=$(cut -f1 "${WORKDIR}/original.tsv")
     uid=$(dcmdump -Un +P 0008,0018 "${WORKDIR}/compressed.dcm" \
@@ -95,7 +97,7 @@ move_compressed() {
 }
 
 compare_decoded() {
-    timeout 30 "${DECODER}" "${WORKDIR}/received.dcm" "${WORKDIR}/decoded/object.dcm" \
+    timeout 30 "${DECODER[@]}" "${WORKDIR}/received.dcm" "${WORKDIR}/decoded/object.dcm" \
         > "${WORKDIR}/decode.log" 2>&1 || return 1
     dicom_manifest "${WORKDIR}/decoded.tsv" "${WORKDIR}/decoded" || return 1
     diff -u "${WORKDIR}/original.tsv" "${WORKDIR}/decoded.tsv"
@@ -104,14 +106,17 @@ compare_decoded() {
 run_compressed_case() {
     case "${DICOM_TRANSFER_SYNTAX}" in
         jpeg-lossless)
-            COMPRESSOR=(dcmcjpeg +e1); DECODER=dcmdjpeg
+            COMPRESSOR=(dcmcjpeg +e1); COMPRESS_UID_ARGS=(+un); DECODER=(dcmdjpeg)
             PROPOSE_FLAG=-xs; COMPRESSED_UID=1.2.840.10008.1.2.4.70 ;;
         jpeg-ls-lossless)
-            COMPRESSOR=(dcmcjpls +el); DECODER=dcmdjpls
+            COMPRESSOR=(dcmcjpls +el); COMPRESS_UID_ARGS=(+un); DECODER=(dcmdjpls)
             PROPOSE_FLAG=-xt; COMPRESSED_UID=1.2.840.10008.1.2.4.80 ;;
         rle-lossless)
-            COMPRESSOR=(dcmcrle); DECODER=dcmdrle
+            COMPRESSOR=(dcmcrle); COMPRESS_UID_ARGS=(+un); DECODER=(dcmdrle)
             PROPOSE_FLAG=-xr; COMPRESSED_UID=1.2.840.10008.1.2.5 ;;
+        deflated)
+            COMPRESSOR=(dcmconv +td); COMPRESS_UID_ARGS=(); DECODER=(dcmconv +te)
+            PROPOSE_FLAG=-xd; COMPRESSED_UID=1.2.840.10008.1.2.1.99 ;;
         *) print_fail "Unknown DICOM_TRANSFER_SYNTAX: ${DICOM_TRANSFER_SYNTAX}"; TEST_FAILED=$((TEST_FAILED + 1)); return 1 ;;
     esac
     run_test "${DICOM_TRANSFER_SYNTAX} encode while preserving SOP UID" "Transfer Syntax" compress_source || return 1

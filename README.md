@@ -1,6 +1,6 @@
 # DCMTK PACS Test Environment
 
-**Status: active** | **Latest release:** [v0.7.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.7.0) ([changelog](CHANGELOG.md))
+**Status: active** | **Latest release:** [v0.8.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.8.0) ([changelog](CHANGELOG.md))
 
 **Language:** **English** | [한국어](README.kr.md)
 
@@ -86,11 +86,11 @@ uncompressed data by default and opt-in lossless compressed transfer syntaxes.
 | C-FIND (Query) | ✅ | Patient Root + Study Root (`PATIENT`/`STUDY`/`SERIES`/`IMAGE`), wildcards (`*`, `?`), date ranges |
 | C-MOVE (Retrieve) | ✅ | Cross-node (`STUDY`/`SERIES`/`IMAGE`) and unknown-destination refusal; destination AE must be in the HostTable |
 | C-GET (Retrieve) | ✅ | `getscu` retrieves CT/MR/CR studies plus `SERIES`, `IMAGE`, and empty queries; compares counts, SOP UIDs, metadata and full PixelData |
-| IOD & protocol coverage | ✅ | Covers RGB SC, Multi-frame US, Basic Text SR, Encapsulated PDF, `ISO_IR 192` UTF-8 query & retrieval, private tags, `4096`B PDU, `List-of-UID` / `DA` / `TM` ranges, `C-FIND-CANCEL`, TS/SOP/level rejections, overwrite, `-P` C-GET, `12`-assoc burst, and mTLS execution |
+| IOD & protocol coverage | ✅ | Covers RGB SC, Multi-frame US, Basic Text SR, Encapsulated PDF, `ISO_IR 192` UTF-8 query & retrieval, private tags, `4096`B PDU, `List-of-UID` / `DA` / `TM` ranges, `C-FIND-CANCEL`, TS/SOP/level rejections, overwrite, `-P` C-GET, `12`-assoc burst, storage quota limits, and mTLS execution |
 | Uncompressed transfer syntaxes | ✅ | Implicit VR LE, Explicit VR LE, Explicit VR BE |
 | AE-title access control | ✅ | Opt-in restricted (whitelist) profile |
 | Non-root & read-only containers | ✅ | All five services (`pacs-server`, `pacs-server-2`, `storescp-receiver`, `mwl-server`, `test-client`) run non-root (`HOST_UID`/`HOST_GID` on `test-client`), drop `ALL` capabilities, and mount `read_only: true` (`/tmp` tmpfs) |
-| Lossless compressed transfer syntaxes | ✅ | Opt-in `DICOM_TRANSFER_SYNTAX` presets for JPEG Lossless, JPEG-LS Lossless, and RLE; CI verifies negotiated C-STORE, compressed C-MOVE and decoded PixelData. No JPEG 2000 codec |
+| Lossless compressed transfer syntaxes | ✅ | Opt-in `DICOM_TRANSFER_SYNTAX` presets for JPEG Lossless, JPEG-LS Lossless, RLE, and Deflated Explicit VR LE; CI verifies negotiated C-STORE, compressed C-MOVE and decoded PixelData. No JPEG 2000 codec |
 | DICOMweb (WADO-RS / QIDO-RS / STOW-RS) | ❌ | Not a DCMTK feature |
 | Modality Worklist (MWL) | ✅ | Served by `wlmscpfs` (`mwl-server`); query with `findscu -W` |
 | MPPS | ❌ | DCMTK ships no MPPS SCP — use Orthanc / dcm4chee |

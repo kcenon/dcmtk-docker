@@ -264,7 +264,25 @@ elif a and a[0] == 'inspect':
             env=env, capture_output=True, text=True, timeout=10,
         )
         self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("EXTRA_PEERS=a=AE1:h1:11114 extra=EX_AE:h2:11115\n", env_file.read_text())
+        self.assertIn('EXTRA_PEERS="a=AE1:h1:11114 extra=EX_AE:h2:11115"\n', env_file.read_text())
+
+        # Multi-peer .env must remain POSIX-sourceable and chain cleanly on a 3rd add-peer.
+        sourced = subprocess.run(
+            ["bash", "-c", 'set -euo pipefail; source "$1"; printf "%s" "${EXTRA_PEERS}"', "_", str(env_file)],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(sourced.returncode, 0, sourced.stderr)
+        self.assertEqual(sourced.stdout, "a=AE1:h1:11114 extra=EX_AE:h2:11115")
+
+        proc2 = subprocess.run(
+            ["bash", str(self.path / "pacs.sh"), "add-peer", "third", "TH_AE", "h3", "11116"],
+            env=env, capture_output=True, text=True, timeout=10,
+        )
+        self.assertNotEqual(proc2.returncode, 0, proc2.stdout + proc2.stderr)
+        self.assertIn(
+            'EXTRA_PEERS="a=AE1:h1:11114 extra=EX_AE:h2:11115 third=TH_AE:h3:11116"\n',
+            env_file.read_text(),
+        )
 
     def test_clean_pacs_storage_fails_nonzero_when_pacs_fails_restart(self):
         marker = self.path / "restarted"
@@ -433,6 +451,28 @@ elif a and a[0] == 'inspect':
         self.assertEqual(wlm_proc.returncode, 0, wlm_proc.stdout + wlm_proc.stderr)
         wlm_calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
         self.assertIn(["HOST_ECHOSCU", "-aet", "TEST_SCU", "-aec", "DCMTK_WLM", "localhost", "11115"], wlm_calls)
+
+    def test_echo_uses_custom_pacs_bind_addr_on_host_and_container(self):
+        (self.path / ".env").write_text("PACS_BIND_ADDR=192.168.50.10\nPACS1_HOST_PORT=12112\n")
+        host_env = dict(self.env, PATH=self._minimal_bin(with_echoscu=True))
+        (self.path / "calls.jsonl").unlink(missing_ok=True)
+        proc = subprocess.run(["bash", str(self.path / "pacs.sh"), "echo"],
+                              env=host_env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
+        self.assertIn(["HOST_ECHOSCU", "-aet", "TEST_SCU", "-aec", "DCMTK_PACS", "192.168.50.10", "12112"], calls)
+
+        cont_env = dict(self.env, PATH=self._minimal_bin(with_echoscu=False))
+        (self.path / "calls.jsonl").unlink(missing_ok=True)
+        proc2 = subprocess.run(["bash", str(self.path / "pacs.sh"), "echo", "192.168.50.10", "11113"],
+                               env=cont_env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc2.returncode, 0, proc2.stdout + proc2.stderr)
+        calls2 = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
+        exec_call = next(c for c in calls2 if c[:2] == ["compose", "exec"])
+        self.assertEqual(exec_call, [
+            "compose", "exec", "-T", "test-client",
+            "echoscu", "-aet", "TEST_SCU", "-aec", "DCMTK_PAC2", "pacs-server-2", "11112",
+        ])
 
 
 if __name__ == "__main__":

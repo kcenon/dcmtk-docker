@@ -7,8 +7,8 @@ line on `main` and integrated through `develop`:
 
 | Version | Supported | Notes |
 |---------|-----------|-------|
-| `0.7.x` (latest on `main`) | Yes | Digest-pinned `debian:trixie-slim` with `dcmtk=3.6.9-*` security updates |
-| `< 0.7.0` | No | Upgrade to the latest tagged release |
+| `0.8.x` (latest on `main`) | Yes | Digest-pinned `debian:trixie-slim` with `dcmtk=3.6.9-*` security updates |
+| `< 0.8.0` | No | Upgrade to the latest tagged release |
 
 ## Reporting a Vulnerability
 
@@ -48,27 +48,36 @@ deployments without external network controls:
   (`+tls` / `+cf` / `-rc`) on `pacs-server`, `pacs-server-2`, and
   `storescp-receiver`. `ca-key.pem` is generated ephemerally during signing and
   deleted immediately (never persisted to any runtime volume),
+  `gen-certs.sh` installs all PEM and `.san.sig` files atomically via
+  same-volume `mktemp` + `chmod` + `mv -f` staging under `flock`,
   `server-key.pem` (`0600`) stays isolated in `tls-certs`, and `test-client`
   mounts only `tls-client-certs` (`ca-cert.pem` and `0640` client keypair);
-  SCPs mount `tls-client-certs` so `gen-certs.sh` can initialize client
-  credentials and `healthcheck-pacs.sh` can self-probe with `-verify_return_error`
-  plus `-verify_hostname` / `-verify_ip`. `docker-compose.restricted.yml` and
-  `docker-compose.tls.yml` stack in either `-f` order via `healthcheck-pacs.sh`
-  without downgrading mTLS healthchecks or losing `pacs-server`'s `180s`
-  `start_period`. Outgoing C-MOVE sub-associations, `movescu`, and `wlmscpfs`
-  remain cleartext in DCMTK 3.6.9.
+  SCPs share one test-harness PKI trust domain (`tls-certs` + `tls-client-certs`)
+  so any SCP can initialize credentials and `healthcheck-pacs.sh` can self-probe
+  with delimiter-anchored SAN matching (`-verify_return_error` plus
+  `-verify_hostname` / `-verify_ip`), and `tests/test-tls.sh` verifies live
+  `-verify_hostname` SAN matching against all three TLS SCPs.
+  `docker-compose.restricted.yml` and `docker-compose.tls.yml` stack in either
+  `-f` order via `healthcheck-pacs.sh` without downgrading mTLS healthchecks or
+  losing `pacs-server`'s `180s` `start_period`. Outgoing C-MOVE
+  sub-associations, `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9.
 - **Supply chain & vulnerability scanning**: base image pinned by SHA256 digest,
   GitHub Actions repository policy restricts external actions to an explicit
   allowlist (`allowed_actions: selected` — GitHub-owned, verified creators, and
   pinned allowlisted actions) with `sha_pinning_required: true`, `doc-audit.yml`
-  Python dependencies are hash-pinned (`--require-hashes`), `release-image.yml`
-  and `security-scan.yml` (on `main` pushes and weekly schedule) verify
-  container hygiene via `.github/actions/verify-image-hygiene`, capture
-  `dpkg-manifest-<arch>.txt` for build auditability, scan native `amd64` +
-  `arm64` images with Trivy, and upload SARIF findings to GitHub Code Scanning.
-  `test-isolation.yml` verifies runtime execution on both `amd64` and `arm64`,
-  and tagged releases publish signed build-provenance (verifiable on the
-  multi-arch index) and per-arch SPDX SBOM attestations (verifiable via
+  Python dependencies are hash-pinned (`--require-hashes`), `static-analysis.yml`
+  enforces `shellcheck` across both repo scripts and `.github/actions/*/action.yml`
+  composite actions, `release-image.yml` gates `v*` pushes via `verify-tag`
+  (`VERSION`/`CHANGELOG.md`/`origin/main` ancestry, paired with the immutable
+  `Protect release tags` ruleset) and `security-scan.yml` (on `main` pushes and
+  weekly schedule) verify container hygiene via
+  `.github/actions/verify-image-hygiene`, capture `dpkg-manifest-<arch>.txt` for
+  build auditability, scan native `amd64` + `arm64` images with Trivy, and upload
+  `CRITICAL,HIGH`-filtered SARIF findings (`limit-severities-for-sarif: true`) to
+  GitHub Code Scanning. `test-isolation.yml` verifies runtime execution and
+  fixable `CRITICAL,HIGH` CVE gates on both `amd64` and `arm64`, and tagged
+  releases publish signed build-provenance (verifiable on the multi-arch index)
+  and per-arch SPDX SBOM attestations via `actions/attest` (verifiable via
   `gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker@<arch-digest> --owner kcenon --predicate-type https://spdx.dev/Document`).
 
 ## Upstream Unfixed CVE Triage

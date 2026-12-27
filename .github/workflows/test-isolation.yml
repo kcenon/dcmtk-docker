@@ -625,7 +625,7 @@ jobs:
         run: docker compose logs test-client || true
       - name: Tear down stack
         if: needs.changes.outputs.runtime == 'true' && always()
-        run: docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.tls.yml down -v
+        run: docker compose down -v
 
   test-restricted-mode:
     name: restricted-mode AE whitelist (negative tests)
@@ -892,7 +892,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        syntax: [jpeg-lossless, jpeg-ls-lossless, rle-lossless]
+        syntax: [jpeg-lossless, jpeg-ls-lossless, rle-lossless, deflated]
     env:
       DICOM_TRANSFER_SYNTAX: ${{ matrix.syntax }}
       GENERATE_PIXEL_DATA: 'true'
@@ -976,6 +976,52 @@ jobs:
         with:
           image: dcmtk-docker:ci
           arch: arm64
+          manifest-output: dpkg-manifest-arm64.txt
+      - name: Report all CRITICAL and HIGH CVEs (arm64, including unfixed)
+        if: needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'image'
+          image-ref: 'dcmtk-docker:ci'
+          format: 'table'
+          exit-code: '0'
+          ignore-unfixed: false
+          severity: 'CRITICAL,HIGH'
+      - name: Scan arm64 image for fixable CRITICAL and HIGH CVEs
+        if: needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'image'
+          image-ref: 'dcmtk-docker:ci'
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'CRITICAL,HIGH'
+      - name: Generate arm64 vulnerability report (JSON)
+        if: always() && needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'image'
+          image-ref: 'dcmtk-docker:ci'
+          format: 'json'
+          output: 'trivy-report-arm64.json'
+      - name: Generate arm64 SPDX SBOM
+        if: always() && needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'image'
+          image-ref: 'dcmtk-docker:ci'
+          format: 'spdx-json'
+          output: 'sbom-arm64.spdx.json'
+      - name: Upload arm64 image security evidence
+        if: always() && needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: image-security-evidence-arm64
+          path: |
+            trivy-report-arm64.json
+            sbom-arm64.spdx.json
+            dpkg-manifest-arm64.txt
       - name: Start native arm64 stack
         if: needs.changes.outputs.runtime == 'true'
         run: |
