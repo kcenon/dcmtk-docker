@@ -35,6 +35,8 @@ category: "INTR"
 | [pacs_bridge](https://github.com/kcenon/pacs_bridge) | Integration test peer | Modality Worklist (MWL) and DICOM gateway integration testing |
 | [dicom_viewer](https://github.com/kcenon/dicom_viewer) | Integration test peer | PACS connectivity (C-ECHO, C-FIND, C-MOVE, C-STORE) integration testing |
 
+For step-by-step external SUT integration topologies, C-MOVE callbacks, mTLS/restricted client recipes, and CI templates, see [PACS Integration Testing Guide](13_pacs_integration_testing.md) ([한국어](13_pacs_integration_testing.kr.md)).
+
 ## All Ecosystem Systems
 
 | Tier | System | Status | Description | Repository |

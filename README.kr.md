@@ -142,6 +142,7 @@ DICOMweb, MPPS, Storage Commitment 워크플로는 [Orthanc](https://www.orthanc
 | [문서 등록부](docs/README.md) | 모든 활성 문서 SSOT 색인 (`DCM-*`) |
 | [아키텍처](docs/ARCHITECTURE.kr.md) | 멀티 역할 이미지, 5-서비스 토폴로지, DIMSE 흐름, 오버레이 ([English](docs/ARCHITECTURE.md)) |
 | [사용 설명서](docs/05_usage_guide.kr.md) | 설치, CLI 레퍼런스, DICOM 작업·오버레이 예제, 문제 해결 ([English](docs/05_usage_guide.md)) |
+| [PACS 연동 테스트 가이드](docs/13_pacs_integration_testing.kr.md) | 외부 시스템 연동 토폴로지, C-MOVE 콜백, mTLS·제한 모드 클라이언트 설정 및 CI 패턴 ([English](docs/13_pacs_integration_testing.md)) |
 | [DICOM 작업](docs/07_dicom_operations.md) | 시작/중지, C-ECHO/STORE/FIND/MOVE 예제, 외부 앱 연동 |
 | [테스트 스위트](docs/08_test_suite.md) | 테스트 스위트, Transfer Syntax, 부하 스모크, 픽스처, PixelData |
 | [설정 레퍼런스](docs/09_configuration.md) | 환경 변수 기본값 및 `dcmqrscp` 템플릿 |

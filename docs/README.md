@@ -12,7 +12,7 @@ category: "GUID"
 
 > **SSOT**: This file is the single source of truth for the documentation index of **dcmtk-docker**.
 
-Total documents: **13**
+Total documents: **15**
 
 ## Document Index
 
@@ -29,8 +29,10 @@ Total documents: **13**
 | 9 | DCM-GUID-006 | Project Structure and Development | [12_development.md](./12_development.md) | Released |
 | 10 | DCM-GUID-007 | README Evidence Policy | [README_POLICY.md](./contributing/README_POLICY.md) | Released |
 | 11 | DCM-INTR-001 | Ecosystem Integration - dcmtk-docker | [ECOSYSTEM.md](./ECOSYSTEM.md) | Released |
-| 12 | DCM-QUAL-001 | Test Suite | [08_test_suite.md](./08_test_suite.md) | Released |
-| 13 | DCM-SECU-001 | Security Notes | [10_security.md](./10_security.md) | Released |
+| 12 | DCM-INTR-002 | PACS Integration Testing Guide - dcmtk-docker | [13_pacs_integration_testing.md](./13_pacs_integration_testing.md) | Released |
+| 13 | DCM-INTR-003 | PACS 연동 테스트 가이드 - dcmtk-docker | [13_pacs_integration_testing.kr.md](./13_pacs_integration_testing.kr.md) | Released |
+| 14 | DCM-QUAL-001 | Test Suite | [08_test_suite.md](./08_test_suite.md) | Released |
+| 15 | DCM-SECU-001 | Security Notes | [10_security.md](./10_security.md) | Released |
 
 ## Documents by Category
 
@@ -54,11 +56,13 @@ Total documents: **13**
 | DCM-GUID-006 | Project Structure and Development | [12_development.md](./12_development.md) | Released |
 | DCM-GUID-007 | README Evidence Policy | [README_POLICY.md](./contributing/README_POLICY.md) | Released |
 
-### Integration (1)
+### Integration (3)
 
 | doc_id | Topic | Document | Status |
 |--------|-------|----------|--------|
 | DCM-INTR-001 | Ecosystem Integration - dcmtk-docker | [ECOSYSTEM.md](./ECOSYSTEM.md) | Released |
+| DCM-INTR-002 | PACS Integration Testing Guide - dcmtk-docker | [13_pacs_integration_testing.md](./13_pacs_integration_testing.md) | Released |
+| DCM-INTR-003 | PACS 연동 테스트 가이드 - dcmtk-docker | [13_pacs_integration_testing.kr.md](./13_pacs_integration_testing.kr.md) | Released |
 
 ### Quality (1)
 

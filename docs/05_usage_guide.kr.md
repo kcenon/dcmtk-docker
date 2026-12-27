@@ -621,4 +621,4 @@ docker compose exec pacs-server cat /tmp/dcmqrscp.cfg
 ./pacs.sh test protocol-coverage  # 복합 IOD·UTF-8·PDU·C-FIND-CANCEL·저장소 쿼터 경계
 ```
 
-세부 테스트 구조와 검증 기준은 [08_test_suite.md](08_test_suite.md), `index.dat` 복구 메커니즘은 [06_dcmqridx_behavior.md](06_dcmqridx_behavior.md), 아키텍처 상세는 [ARCHITECTURE.kr.md](ARCHITECTURE.kr.md)를 참조하세요.
+세부 테스트 구조와 검증 기준은 [08_test_suite.md](08_test_suite.md), 외부 시스템(뷰어·모달리티·게이트웨이·자체 PACS)과의 엔드투엔드 연동 테스트 절차는 [13_pacs_integration_testing.kr.md](13_pacs_integration_testing.kr.md) ([English](13_pacs_integration_testing.md)), `index.dat` 복구 메커니즘은 [06_dcmqridx_behavior.md](06_dcmqridx_behavior.md), 아키텍처 상세는 [ARCHITECTURE.kr.md](ARCHITECTURE.kr.md)를 참조하세요.

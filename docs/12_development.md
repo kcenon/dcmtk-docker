@@ -114,6 +114,8 @@ dcmtk-docker/
     ├── 10_security.md
     ├── 11_troubleshooting.md
     ├── 12_development.md
+    ├── 13_pacs_integration_testing.md  # External PACS integration guide (English)
+    ├── 13_pacs_integration_testing.kr.md # External PACS integration guide (Korean)
     ├── archive/                        # Archived 0.1.0 baseline docs (Deprecated)
     │   ├── 01_research_dcmtk_dicom.md
     │   ├── 02_research_docker_approaches.md

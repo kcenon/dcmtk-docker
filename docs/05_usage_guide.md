@@ -1140,6 +1140,8 @@ docker compose exec storescp-receiver ls -la /dicom/received/
 
 ### Scenario 4: Test External Application Integration
 
+For full external SUT topologies (host vs. `dicom-net`, Linux `host-gateway` C-MOVE callbacks, mTLS client certificate export, restricted-mode PTR setup, and CI pipelines), see [13_pacs_integration_testing.md](13_pacs_integration_testing.md) ([한국어](13_pacs_integration_testing.kr.md)).
+
 ```bash
 # From the host machine (requires DCMTK installed locally)
 
