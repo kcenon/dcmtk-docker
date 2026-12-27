@@ -743,6 +743,9 @@ jobs:
           ./pacs.sh echo localhost 11113
           ./pacs.sh echo 127.0.0.1 11114
           ./pacs.sh echo localhost 11115
+      - name: Run protocol-coverage suite over mTLS
+        if: needs.changes.outputs.runtime == 'true'
+        run: ./pacs.sh test protocol-coverage
       - name: Keep TLS when add-peer recreates the PACS (#136)
         if: needs.changes.outputs.runtime == 'true'
         # The stack was started with -f flags and COMPOSE_FILE is unset, as in

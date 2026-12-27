@@ -372,7 +372,11 @@ elif a and a[0] == 'inspect':
                 calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
                 self.assertFalse(any(c[:2] in (["compose", "exec"], ["compose", "restart"]) for c in calls))
 
-        for ok_suite, script in (("tls", "/tests/test-tls.sh"), ("worklist", "/tests/test-worklist.sh")):
+        for ok_suite, script in (
+            ("tls", "/tests/test-tls.sh"),
+            ("worklist", "/tests/test-worklist.sh"),
+            ("protocol-coverage", "/tests/test-protocol-coverage.sh"),
+        ):
             with self.subTest(ok_suite=ok_suite):
                 (self.path / "calls.jsonl").unlink(missing_ok=True)
                 self.assertEqual(

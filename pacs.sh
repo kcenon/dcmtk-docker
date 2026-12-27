@@ -414,7 +414,7 @@ cmd_test() {
     tc_env=$(docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' "${cid}" 2>/dev/null || true)
     if grep -qx 'TLS_ENABLED=true' <<<"${tc_env}"; then
         case "${suite}" in
-            tls|worklist|adhoc-peers|pixeldata) ;;
+            tls|worklist|adhoc-peers|pixeldata|protocol-coverage) ;;
             *)
                 err "Test suite '${suite}' uses cleartext DICOM SCUs and cannot run against the TLS overlay."
                 err "Run './pacs.sh test tls' for mTLS verification, or restart without docker-compose.tls.yml for '${suite}'."
