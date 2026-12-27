@@ -169,17 +169,18 @@ rm -rf "${w}/sigkill-probes" "${w}/sigkill-load-started" "${w}/sigkill-load-stop
 mkdir -p "${w}/sigkill-probes"
 n=0
 while IFS= read -r -d '' src; do
-    n=$((n + 1))
-    [ "${n}" -le 6 ] || break
-    dst="${w}/sigkill-probes/probe_${n}.dcm"
-    cp "${src}" "${dst}"
-    dcmodify -nb \
-        -i "(0010,0010)=SIGKILL^PROBE" \
-        -i "(0010,0020)=SIGKILL_${n}" \
-        -i "(0020,000d)=${MANIFEST_OID_ROOT}.99.${n}" \
-        -i "(0020,000e)=${MANIFEST_OID_ROOT}.99.${n}.1" \
-        -i "(0008,0018)=${MANIFEST_OID_ROOT}.99.${n}.1.1" \
-        "${dst}"
+    if [ "${n}" -lt 6 ]; then
+        n=$((n + 1))
+        dst="${w}/sigkill-probes/probe_${n}.dcm"
+        cp "${src}" "${dst}"
+        dcmodify -nb \
+            -i "(0010,0010)=SIGKILL^PROBE" \
+            -i "(0010,0020)=SIGKILL_${n}" \
+            -i "(0020,000d)=${MANIFEST_OID_ROOT}.99.${n}" \
+            -i "(0020,000e)=${MANIFEST_OID_ROOT}.99.${n}.1" \
+            -i "(0008,0018)=${MANIFEST_OID_ROOT}.99.${n}.1.1" \
+            "${dst}"
+    fi
 done < <(find "${w}/fixtures" -type f -name '*.dcm' -print0 | sort -z)
 [ "${n}" -eq 6 ]
 SIGKILL_PREP

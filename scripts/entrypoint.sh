@@ -95,7 +95,9 @@ quarantine_corrupt_dcm() {
     local reason="$2"
     local corrupt_dir="${STORAGE_DIR}/${AE_TITLE}/.corrupt"
     mkdir -p "${corrupt_dir}"
-    local dest="${corrupt_dir}/$(basename "${file}").corrupt"
+    local base_name dest
+    base_name=$(basename "${file}")
+    dest="${corrupt_dir}/${base_name}.corrupt"
     mv -f "${file}" "${dest}"
     log_warn "Quarantined corrupt DICOM file (${reason}): ${file} -> ${dest}"
 }
