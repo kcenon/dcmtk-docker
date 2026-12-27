@@ -20,7 +20,10 @@ immutable, verified release boundary.
 2. **Bump the version** (via PR to `develop`): set `VERSION` to `X.Y.Z`
    (SemVer — MINOR for new features, PATCH for fixes), and update the README
    status line release link to `vX.Y.Z` (`scripts/readme_lint.py` fails while
-   they differ), along with version badges in active architecture docs/SVGs.
+   they differ), along with version badges in active architecture docs/SVGs,
+   `SECURITY.md`, `AGENTS.md`, `docs/12_development.md`, and
+   `.github/ISSUE_TEMPLATE/bug_report.yml` (enforced by
+   `scripts/tests/test_governance_docs.py`).
 3. **Roll the changelog**: in `CHANGELOG.md`, rename `[Unreleased]` entries
    under `## [X.Y.Z] - YYYY-MM-DD`, keep a fresh empty `## [Unreleased]` above
    it, and refresh the compare links at the bottom of the file.
@@ -96,14 +99,15 @@ digest rather than an unmerged feature commit:
 > prohibits self-approval on a single-maintainer repository,
 > `required_approving_review_count` is `0`, compensated by `enforce_admins: true`,
 > `strict: true`, `required_conversation_resolution: true`, `.github/CODEOWNERS`,
-> and all 32 required CI contexts. GitHub Actions enforces
+> and all 33 required CI contexts. GitHub Actions enforces
 > `allowed_actions: selected` (GitHub-owned, verified creators, and an explicit
 > allowlist) alongside `sha_pinning_required: true` across the repository.
 >
-> **Required checks (32 contexts):** `develop` and `main` require every check from
+> **Required checks (33 contexts):** `develop` and `main` require every check from
 > `Test Isolation` (including `build shared CI image`, `arm64 native runtime smoke`
 > with native `arm64` Trivy CVE gating and `image-security-evidence-arm64`,
-> and `test-protocol-coverage.sh (isolated)`), `Host tests` (`host-tests`),
+> `compressed syntax (deflated)`, and `test-protocol-coverage.sh (isolated)`),
+> `Host tests` (`host-tests`, including `test_governance_docs.py`),
 > `Static Analysis` (`shellcheck`, `hadolint`, and SHA256-verified +
 > composite-action ShellCheck + SHA-pin-checked `actionlint`), `Documentation Audit`, and
 > `GitGuardian Security Checks`. `Scheduled Security Scan` (running on `main`

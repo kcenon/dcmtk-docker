@@ -2,7 +2,7 @@
 doc_id: "DCM-GUID-007"
 doc_title: "README Evidence Policy"
 doc_version: "1.0.0"
-doc_date: "2026-12-21"
+doc_date: "2026-12-28"
 doc_status: "Released"
 project: "dcmtk-docker"
 category: "GUID"

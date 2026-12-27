@@ -2,7 +2,7 @@
 doc_id: "DCM-QUAL-001"
 doc_title: "Test Suite"
 doc_version: "1.0.0"
-doc_date: "2026-12-21"
+doc_date: "2026-12-28"
 doc_status: "Released"
 project: "dcmtk-docker"
 category: "QUAL"

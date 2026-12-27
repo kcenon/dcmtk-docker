@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-28
+
+### Added
+- `deflated` lossless transfer syntax preset (`Deflated Explicit VR Little Endian`, `1.2.840.10008.1.2.1.99`, `dcmqrscp`/`storescp` `+xd`, outgoing C-MOVE `-xd`, `dcmconv +td`/`+te`) across `scripts/entrypoint.sh`, `env.default`, `tests/compressed-transfer-helpers.sh`, and CI (`compressed syntax (deflated)` enforced as the 33rd required branch-protection context on `develop` and `main`). (#206)
+- `AETable` storage quota boundary verification (`Case 15` in `tests/test-protocol-coverage.sh`) running an ephemeral container-local `dcmqrscp` (`RW (2, 16kb) ANY`) to assert `MaxStudies=2` FIFO oldest-study eviction and `MaxBytesPerStudy=16kb` `0xA700` `OutOfResources` refusal without evicting existing studies or destabilizing the SCP. (#206)
+- Modality Worklist (`wlmscpfs`) query depth in `tests/test-worklist.sh`: SPS `ScheduledProcedureStepStartDate` closed range (`20240101-20240228`), `PatientName` wildcard (`DOE*`), and `AccessionNumber` exact filtering. (#206)
+- `verify-tag` release preflight job in `.github/workflows/release-image.yml` validating SemVer `vX.Y.Z == VERSION`, dated `CHANGELOG.md` entry, and `origin/main` ancestry before building or pushing GHCR images, paired with PR-level native `arm64` Trivy CVE gating (`ignore-unfixed: true`) and `image-security-evidence-arm64` in `.github/workflows/test-isolation.yml` and composite-action ShellCheck coverage in `.github/workflows/static-analysis.yml`. (#202)
+- Automated governance and documentation parity unit test suite (`scripts/tests/test_governance_docs.py`) validating `VERSION` SSOT alignment across Markdown/SVG/issue-template assets, `docs/README.md` registry & YAML frontmatter completeness, Trivy SARIF/attestation workflow invariants, and attribution hygiene.
+
+### Changed
+- Migrated deprecated `actions/attest-sbom` to SHA-pinned `actions/attest@v4.2.2` in `.github/workflows/release-image.yml` and enabled `limit-severities-for-sarif: true` on all Trivy SARIF upload steps in `security-scan.yml` and `release-image.yml` to eliminate low/medium Code Scanning alert noise. (#202)
+- Upgraded `scripts/pacs-storage-recovery.sh` to recursively scan nested `seed/` fixtures alongside depth-1 C-STORE objects via pure `perl-base` (no `File::Find` dependency) and `dcmdump -q`, self-heal damaged `seed/` trees gated on `PACS_SEED_DAMAGED` with `seed/` files ordered before depth-1 stored files in `dcmqridx`, and write `.indexed` (`scripts/entrypoint.sh`) and `.worklist.sig` (`scripts/generate-worklist.sh`) atomically via `mktemp` + `mv -f`. (#205)
+
+### Fixed
+- Delimiter-anchored localhost SAN matching (`DNS:localhost` / `IP Address:127.0.0.1`) in `scripts/healthcheck-pacs.sh` to eliminate prefix lookalike matches (`localhost.evil.com`), atomic same-volume `install_atomic` staging in `scripts/gen-certs.sh` with octal permission and zero leftover `.tmp.*` assertions in `tests/test-tls-runtime.sh`, and live `openssl s_client -verify_hostname` checks across all three TLS SCPs in `tests/test-tls.sh`. (#203)
+- Pruned stale `/tmp/<suite>-*` workspaces at suite start in `tests/test-get.sh`, `tests/test-tls.sh`, and `tests/test-transfer-syntax.sh` to prevent `256m` `/tmp` tmpfs exhaustion across repeated runs, fixed `./pacs.sh echo` to honor custom non-loopback `PACS_BIND_ADDR`, double-quoted multi-peer `EXTRA_PEERS` values in `./pacs.sh add-peer`, and added `docker compose down -v` teardown to `test-tls-skip` in `.github/workflows/test-isolation.yml`. (#202, #204)
+
+### Documentation
+- Synchronized `VERSION`, `CHANGELOG.md`, `README.md`, `README.kr.md`, `SECURITY.md`, `RELEASE.md`, `AGENTS.md`, `docs/README.md`, `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE.kr.md`, `docs/ECOSYSTEM.md`, `docs/contributing/README_POLICY.md`, `docs/05_usage_guide.md` through `docs/12_development.md`, `.github/ISSUE_TEMPLATE/bug_report.yml`, and all versioned light/dark architecture SVGs for `v0.8.0` (including the hardened `pacs-server-3` example, SHA-pinning CI guidance, and `-DDCMTK_WITH_ICU=OFF` ISO 2022 character-set matching boundary).
+
 ## [0.7.0] - 2026-12-27
 
 ### Added
@@ -172,7 +192,8 @@ a two-PACS topology plus a `storescp` C-MOVE receiver and a test-client SCU cont
 deterministic synthetic CT/MR/CR data, an opt-in AE-whitelist restricted profile, and a
 scripted DIMSE test suite with receiver-side C-MOVE verification.
 
-[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.7.0...develop
+[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.8.0...develop
+[0.8.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.4.1...v0.5.0

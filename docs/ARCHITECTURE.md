@@ -1,8 +1,8 @@
 ---
 doc_id: "DCM-ARCH-001"
 doc_title: "Architecture Documentation - dcmtk-docker"
-doc_version: "0.7.0"
-doc_date: "2026-12-27"
+doc_version: "0.8.0"
+doc_date: "2026-12-28"
 doc_status: "Released"
 project: "dcmtk-docker"
 category: "ARCH"
@@ -10,10 +10,10 @@ category: "ARCH"
 
 # Architecture Documentation - dcmtk-docker
 
-> **SSOT**: This document is the single source of truth for **Architecture Documentation - dcmtk-docker** (`v0.7.0`).
+> **SSOT**: This document is the single source of truth for **Architecture Documentation - dcmtk-docker** (`v0.8.0`).
 
-> **Version:** 0.7.0
-> **Last Updated:** 2026-12-27
+> **Version:** 0.8.0
+> **Last Updated:** 2026-12-28
 > **Language:** **English** | [한국어](ARCHITECTURE.kr.md)
 
 ---
@@ -35,7 +35,7 @@ category: "ARCH"
 
 `dcmtk-docker` provides a containerized, deterministic DICOM network test environment built on `debian:trixie-slim` and DCMTK `3.6.9-*`. It runs five Docker Compose services connected on an isolated bridge network (`dicom-net`) to support DIMSE verification, storage, query/retrieve (C-MOVE and C-GET), Modality Worklist (MWL), lossless compressed transfer syntaxes, and opt-in TLS and AE-whitelist security profiles.
 
-| Component | Baseline (`v0.7.0`) | Source of Truth |
+| Component | Baseline (`v0.8.0`) | Source of Truth |
 |-----------|---------------------|-----------------|
 | Base Image | `debian:trixie-slim` (digest pinned) | [`Dockerfile`](../Dockerfile) |
 | DICOM Toolkit | DCMTK `3.6.9-*` (`apt`, security revisions accepted) | [`Dockerfile`](../Dockerfile), [`09_configuration.md`](09_configuration.md) |
@@ -67,7 +67,7 @@ All five Compose services are built from a single multi-stage [`Dockerfile`](../
 
 | `ROLE` | Compose Service | Underlying Binary | Startup Behavior |
 |--------|-----------------|-------------------|------------------|
-| `pacs-server` | `pacs-server`, `pacs-server-2` | `/usr/local/bin/dcmqrscp` | Invokes [`scripts/pacs-storage-recovery.sh`](../scripts/pacs-storage-recovery.sh) (single-pass O(1) Perl Part 10 sweep, collision-safe `.corrupt/*.corrupt` quarantine, startup `dcmqridx -p` `index.dat` parity verification and auto-rebuild across both PACS nodes), parses transfer syntax presets (`+xs`/`+xt`/`+xr`, `-xs`/`-xt`/`-xr`), renders `CONFIG_TEMPLATE` via allowlisted `envsubst` (`0600`), injects `EXTRA_PEERS`, seeds `${STORAGE_DIR}/${AE_TITLE}/seed` with a `sig=<sha256>` guard in `.indexed` (respecting 0-byte wipe markers), checks `--enable-tls` when `TLS_ENABLED=true`, and executes `dcmqrscp`. |
+| `pacs-server` | `pacs-server`, `pacs-server-2` | `/usr/local/bin/dcmqrscp` | Invokes [`scripts/pacs-storage-recovery.sh`](../scripts/pacs-storage-recovery.sh) (recursive pure-`perl-base` Part 10 sweep across depth-1 and `seed/*/*.dcm`, collision-safe `.corrupt/*.corrupt` quarantine, `PACS_SEED_DAMAGED`-gated `seed/` self-healing with `seed/`-first `dcmqridx` ordering, startup `dcmqridx -p` `index.dat` parity verification and auto-rebuild across both PACS nodes), parses transfer syntax presets (`+xs`/`+xt`/`+xr`/`+xd`, `-xs`/`-xt`/`-xr`/`-xd`), renders `CONFIG_TEMPLATE` via allowlisted `envsubst` (`0600`), injects `EXTRA_PEERS`, seeds `${STORAGE_DIR}/${AE_TITLE}/seed` with an atomic `sig=<sha256>` guard in `.indexed` (respecting 0-byte wipe markers), checks `--enable-tls` when `TLS_ENABLED=true`, and executes `dcmqrscp`. |
 | `storescp` | `storescp-receiver` | `storescp` | Parses incoming transfer syntax flags and runs `storescp --output-directory /dicom/received --sort-on-study-uid prefix --filename-extension .dcm`. |
 | `worklist` | `mwl-server` | `wlmscpfs` | Runs `scripts/generate-worklist.sh` (producing `.wl` files and mandatory `lockfile` under `/dicom/worklist/${WLM_AE_TITLE}/`) and starts `wlmscpfs -dfp /dicom/worklist --disable-file-reject`. |
 | `test-client` | `test-client` | `sleep infinity` | Clears stale readiness flag, runs `scripts/generate-test-data.sh` into host-mounted `./data`, creates `/tmp/dcmtk-test-client.ready`, and stays alive for `docker compose exec` test runs. |
@@ -115,7 +115,7 @@ Unlike C-GET (which returns instances over the requesting association), DICOM C-
 
 - **C-ECHO / C-STORE / C-FIND / C-MOVE / C-GET**: Implemented by `dcmqrscp` and exercised by `tests/test-{echo,store,find,move,get}.sh`. Note that `dcmqrscp` ignores `ModalitiesInStudy` on `STUDY`-level queries; filter modalities at the `SERIES` level using `Modality`.
 - **Modality Worklist (`wlmscpfs`)**: Serves `.wl` items keyed by `WLM_AE_TITLE` (`DCMTK_WLM`) sharing patient identities with `scripts/fixture-manifest.sh`, verified with `findscu -W`.
-- **Lossless Transfer Syntaxes**: Incoming preferences are controlled via `DICOM_TRANSFER_SYNTAX` (`uncompressed` default, `jpeg-lossless`, `jpeg-ls-lossless`, `rle-lossless`) and outgoing C-MOVE proposals via `DICOM_MOVE_TRANSFER_SYNTAX`. Because DCMTK 3.6.9 `dcmqrscp` does not transcode PixelData, compressed C-MOVE requires matching incoming/stored and outgoing syntax settings. No JPEG 2000 codec is included.
+- **Lossless Transfer Syntaxes**: Incoming preferences are controlled via `DICOM_TRANSFER_SYNTAX` (`uncompressed` default, `jpeg-lossless`, `jpeg-ls-lossless`, `rle-lossless`, `deflated`) and outgoing C-MOVE proposals via `DICOM_MOVE_TRANSFER_SYNTAX`. Because DCMTK 3.6.9 `dcmqrscp` does not transcode PixelData, compressed C-MOVE requires matching incoming/stored and outgoing syntax settings. No JPEG 2000 codec is included.
 - **Ad-hoc C-MOVE Peers**: `EXTRA_PEERS="name=AE:host:port ..."` (or `./pacs.sh add-peer`) injects entries via [`scripts/inject-extra-peers.sh`](../scripts/inject-extra-peers.sh) before `all_peers` in `/tmp/dcmqrscp.cfg` as outbound C-MOVE targets by default (`EXTRA_PEERS_ALLOW_INBOUND=false`, `EXTRA_PEERS_STRICT=true` in containers).
 
 ---
@@ -142,12 +142,12 @@ While containers exist, [`pacs.sh`](../pacs.sh) inspects `com.docker.compose.pro
 - **Single Source of Truth**: [`scripts/fixture-manifest.sh`](../scripts/fixture-manifest.sh) defines `OID_ROOT`, patient demographics, study/series UIDs, and counts (CT 5, MR 6, CR 2 = 13 instances) for both synthetic DICOM files (`scripts/generate-test-data.sh`, using `perl` `pack()` buffers) and MWL `.wl` files (`scripts/generate-worklist.sh`).
 - **Synthetic PixelData**: [`scripts/pixel-data-profile.sh`](../scripts/pixel-data-profile.sh) defines `conservative` (CT 128x128, MR 128x128, CR 224x224) and `realistic` (CT 512x512, MR 256x256, CR 1024x1024) profiles. The generator inspects only `ct/`, `mr/`, and `cr/` to reuse matching fixtures or rewrite automatically when settings change.
 - **CI Architecture**:
-  - [`host-tests.yml`](../.github/workflows/host-tests.yml): Runs Python unit tests in `scripts/tests/` (`test_ci_runtime_changes.py`, `test_entrypoint_recovery.py`, `test_healthcheck_pacs.py`, `test_pacs_cli.py`, `test_pacs_compose_files.py`, `test_readme_lint.py`, `test_wait_for_pacs.py`).
-  - [`static-analysis.yml`](../.github/workflows/static-analysis.yml): Runs `shellcheck`, `hadolint`, and SHA256-verified `actionlint`.
+  - [`host-tests.yml`](../.github/workflows/host-tests.yml): Runs Python unit tests in `scripts/tests/` (`test_ci_runtime_changes.py`, `test_entrypoint_recovery.py`, `test_governance_docs.py`, `test_healthcheck_pacs.py`, `test_pacs_cli.py`, `test_pacs_compose_files.py`, `test_readme_lint.py`, `test_wait_for_pacs.py`).
+  - [`static-analysis.yml`](../.github/workflows/static-analysis.yml): Runs `shellcheck` (including `.github/actions/*/action.yml` composite actions), `hadolint`, and SHA256-verified `actionlint`.
   - [`doc-audit.yml`](../.github/workflows/doc-audit.yml): Validates `README.md` and `README.kr.md` against `docs/contributing/README_POLICY.md` and repository diagrams using hash-pinned Python dependencies (`--require-hashes --no-deps`) and 40-char SHA-pinned actions.
-  - [`test-isolation.yml`](../.github/workflows/test-isolation.yml): Builds a shared CI image once (gated by `.github/actions/verify-image-hygiene` with `dpkg-manifest-<arch>.txt`, Trivy `CRITICAL,HIGH` CVE scan, and SPDX SBOM) and uses `scripts/ci_runtime_changes.py` to classify changed paths and run 24 isolated Docker jobs across `amd64` and native `arm64` (`test-arm64-smoke` on `ubuntu-24.04-arm`), including non-default port `12012`, concurrent/aborted/`pacs-server-2`/truncated-`index.dat` storage recovery, conservative + realistic PixelData with `PIXEL_RANGE_CHECK=true` and C-GET integrity, standalone TLS + combined `restricted + tls` overlays (including reversed `tls + restricted` order, restricted `./pacs.sh echo`, and mTLS `protocol-coverage` in `test-tls-serving`), compressed syntaxes, negative/positive restricted mode, ad-hoc C-MOVE, `scripts/test-negative-verdicts.sh`, and live `pacs.sh` CLI checks.
-  - [`security-scan.yml`](../.github/workflows/security-scan.yml): Runs on `push` to `main`, weekly schedule, and manual dispatch for native `amd64` + `arm64` `.github/actions/verify-image-hygiene` checks with `dpkg-manifest-<arch>.txt` capture, Trivy `CRITICAL,HIGH` scans (visibility + fixable gates), SPDX SBOM artifacts, and SARIF upload to GitHub Code Scanning.
-  - [`release-image.yml`](../.github/workflows/release-image.yml): On `v*` tags, performs native `amd64` + `arm64` single-build scan-then-push with `.github/actions/verify-image-hygiene`, `dpkg-manifest-<arch>.txt` capture, Trivy `CRITICAL,HIGH` gates + Code Scanning SARIF upload (`trivy-dcmtk-docker-<arch>`), SPDX SBOM artifacts (`release-evidence-<arch>`), multi-arch OCI manifest index publishing, and signed SLSA build-provenance + SPDX SBOM attestations on GHCR.
+  - [`test-isolation.yml`](../.github/workflows/test-isolation.yml): Builds a shared CI image once (gated by `.github/actions/verify-image-hygiene` with `dpkg-manifest-<arch>.txt`, Trivy `CRITICAL,HIGH` CVE scan, and SPDX SBOM) and uses `scripts/ci_runtime_changes.py` to classify changed paths and run 25 isolated Docker jobs across `amd64` and native `arm64` (`test-arm64-smoke` on `ubuntu-24.04-arm` with native `arm64` Trivy CVE gating and `image-security-evidence-arm64`), including non-default port `12012`, concurrent/aborted/`pacs-server-2`/truncated-`index.dat`/recursive-`seed/` storage recovery, conservative + realistic PixelData with `PIXEL_RANGE_CHECK=true` and C-GET integrity, standalone TLS + combined `restricted + tls` overlays (including reversed `tls + restricted` order, restricted `./pacs.sh echo`, and mTLS `protocol-coverage` in `test-tls-serving`), all 4 lossless compressed syntaxes (`jpeg-lossless`, `jpeg-ls-lossless`, `rle-lossless`, `deflated`), negative/positive restricted mode, ad-hoc C-MOVE, `scripts/test-negative-verdicts.sh`, and live `pacs.sh` CLI checks.
+  - [`security-scan.yml`](../.github/workflows/security-scan.yml): Runs on `push` to `main`, weekly schedule, and manual dispatch for native `amd64` + `arm64` `.github/actions/verify-image-hygiene` checks with `dpkg-manifest-<arch>.txt` capture, Trivy `CRITICAL,HIGH` scans (visibility + fixable gates), SPDX SBOM artifacts, and severity-filtered (`limit-severities-for-sarif: true`) SARIF upload to GitHub Code Scanning.
+  - [`release-image.yml`](../.github/workflows/release-image.yml): On `v*` tags, runs `verify-tag` (`VERSION`/`CHANGELOG.md`/`origin/main` ancestry preflight) followed by native `amd64` + `arm64` single-build scan-then-push with `.github/actions/verify-image-hygiene`, `dpkg-manifest-<arch>.txt` capture, Trivy `CRITICAL,HIGH` gates + severity-filtered Code Scanning SARIF upload (`trivy-dcmtk-docker-<arch>`), SPDX SBOM artifacts (`release-evidence-<arch>`), multi-arch OCI manifest index publishing, and signed SLSA build-provenance + SPDX SBOM attestations (`actions/attest`) on GHCR.
 
 ---
 

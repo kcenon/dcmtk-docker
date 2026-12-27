@@ -2,7 +2,7 @@
 doc_id: "DCM-PROJ-001"
 doc_title: "DCMTK Docker Documentation Index Documentation Registry"
 doc_version: "2.0.0"
-doc_date: "2026-12-21"
+doc_date: "2026-12-28"
 doc_status: "Released"
 project: "dcmtk-docker"
 category: "GUID"

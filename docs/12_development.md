@@ -2,7 +2,7 @@
 doc_id: "DCM-GUID-006"
 doc_title: "Project Structure and Development"
 doc_version: "1.0.0"
-doc_date: "2026-12-21"
+doc_date: "2026-12-28"
 doc_status: "Released"
 project: "dcmtk-docker"
 category: "GUID"
@@ -67,6 +67,7 @@ dcmtk-docker/
 │   └── tests/
 │       ├── test_ci_runtime_changes.py  # Tests for CI runtime path classification
 │       ├── test_entrypoint_recovery.py # Unit tests for storage sweep, quarantine, and index rebuild
+│       ├── test_governance_docs.py     # Unit tests for VERSION SSOT, docs registry, workflows, attribution
 │       ├── test_healthcheck_pacs.py    # Unit tests for healthcheck-pacs.sh
 │       ├── test_pacs_cli.py            # Tests for pacs.sh CLI forwarding
 │       ├── test_pacs_compose_files.py  # Tests for Compose overlay preservation
@@ -101,8 +102,8 @@ dcmtk-docker/
 │   └── test-all.sh                     # Full test suite runner
 └── docs/
     ├── README.md                       # SSOT documentation registry (DCM-*)
-    ├── ARCHITECTURE.md                 # Active v0.7.0 architecture (English)
-    ├── ARCHITECTURE.kr.md              # Active v0.7.0 architecture (Korean)
+    ├── ARCHITECTURE.md                 # Active v0.8.0 architecture (English)
+    ├── ARCHITECTURE.kr.md              # Active v0.8.0 architecture (Korean)
     ├── ECOSYSTEM.md                    # 14-repository kcenon ecosystem integration
     ├── 05_usage_guide.md
     ├── 06_dcmqridx_behavior.md

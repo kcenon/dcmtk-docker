@@ -1,6 +1,6 @@
 # DCMTK PACS 테스트 환경
 
-**Status: active** | **최신 릴리스:** [v0.7.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.7.0) ([변경 이력](CHANGELOG.md))
+**Status: active** | **최신 릴리스:** [v0.8.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.8.0) ([변경 이력](CHANGELOG.md))
 
 **언어:** [English](README.md) | **한국어**
 
@@ -82,11 +82,11 @@ DCMTK `dcmqrscp` 기반의 클래식 DIMSE 테스트 PACS이며, 기본적으로
 | C-FIND (조회) | ✅ | Patient Root / Study Root (`PATIENT`/`STUDY`/`SERIES`/`IMAGE`), 와일드카드(`*`, `?`), 날짜 범위 검증 |
 | C-MOVE (전송 요청) | ✅ | 노드 간 전송 (`STUDY`/`SERIES`/`IMAGE`) 및 미등록 목적지 거부 검증 (HostTable 등록 필요) |
 | C-GET (직접 수신) | ✅ | `getscu`로 CT/MR/CR 스터디 및 `SERIES`/`IMAGE`/빈 조회 수신 후 건수, UID, 메타데이터, PixelData 비교 |
-| IOD 및 프로토콜 커버리지 | ✅ | RGB SC, Multi-frame US, Basic Text SR, Encapsulated PDF, `ISO_IR 192` UTF-8 질의·수신, 프라이빗 태그, 4096B PDU, List-of-UID·DA/TM 범위, C-FIND-CANCEL, TS/SOP/레벨 거부, 중복 덮어쓰기, Patient Root C-GET, 12연결 버스트 및 mTLS 실행 검증 |
+| IOD 및 프로토콜 커버리지 | ✅ | RGB SC, Multi-frame US, Basic Text SR, Encapsulated PDF, `ISO_IR 192` UTF-8 질의·수신, 프라이빗 태그, 4096B PDU, List-of-UID·DA/TM 범위, C-FIND-CANCEL, TS/SOP/레벨 거부, 중복 덮어쓰기, Patient Root C-GET, 12연결 버스트, 스토리지 쿼터 경계 및 mTLS 실행 검증 |
 | 비압축 Transfer Syntax | ✅ | Implicit VR LE, Explicit VR LE, Explicit VR BE |
 | AE Title 접근 제어 | ✅ | 선택적 제한(화이트리스트) 프로필 제공 |
 | 비루트 / 읽기 전용 컨테이너 | ✅ | 5개 서비스 모두 비루트 사용자, `cap_drop: [ALL]`, `read_only: true`(`/tmp` tmpfs)로 실행 (`test-client`는 `HOST_UID`/`HOST_GID`로 `./data` 호스트 UID/GID 사용) |
-| 무손실 압축 Transfer Syntax | ✅ | `DICOM_TRANSFER_SYNTAX`로 JPEG Lossless, JPEG-LS Lossless, RLE 지원 (JPEG 2000 코덱 없음) |
+| 무손실 압축 Transfer Syntax | ✅ | `DICOM_TRANSFER_SYNTAX`로 JPEG Lossless, JPEG-LS Lossless, RLE, Deflated Explicit VR LE 지원 (JPEG 2000 코덱 없음) |
 | DICOMweb (WADO-RS / QIDO-RS / STOW-RS) | ❌ | DCMTK 미지원 기능 |
 | Modality Worklist (MWL) | ✅ | `wlmscpfs`(`mwl-server`)로 제공 (`findscu -W`로 조회) |
 | MPPS / Storage Commitment | ❌ | DCMTK에 해당 SCP 없음 — Orthanc / dcm4chee 사용 |
