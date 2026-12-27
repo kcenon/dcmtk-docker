@@ -583,14 +583,15 @@ cmd_echo() {
         calling_ae=$(read_env_value "TEST_SCU_AE_TITLE" "TEST_SCU")
     fi
 
-    local cid="" state="not found" tls_active=false
+    local cid="" state="not found" tls_active=false container_env=""
     cid=$(service_container_id test-client)
     if [ -n "${cid}" ]; then
         state=$(docker inspect --format='{{.State.Status}}' "${cid}" 2>/dev/null || echo "not found")
-        if [ "${state}" = "running" ] \
-           && docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' "${cid}" 2>/dev/null \
-                | grep -qx 'TLS_ENABLED=true'; then
-            tls_active=true
+        if [ "${state}" = "running" ]; then
+            container_env=$(docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' "${cid}" 2>/dev/null || true)
+            if grep -qx 'TLS_ENABLED=true' <<<"${container_env}"; then
+                tls_active=true
+            fi
         fi
     fi
 
