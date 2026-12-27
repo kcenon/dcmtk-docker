@@ -57,6 +57,7 @@ dcmtk-docker/
 │   ├── generate-worklist.sh            # Modality Worklist (.wl) generation
 │   ├── healthcheck-pacs.sh             # Runtime-aware PACS healthcheck (cleartext/restricted/mTLS)
 │   ├── inject-extra-peers.sh           # Ad-hoc C-MOVE HostTable injection
+│   ├── pacs-storage-recovery.sh        # Startup sweep, collision-safe quarantine, and index.dat recovery
 │   ├── pixel-data-profile.sh           # Shared PixelData profile defaults
 │   ├── readme_lint.py                  # README policy lint (CI only, not in the image)
 │   ├── test-load-verdict.sh            # Classify load test results
@@ -65,6 +66,7 @@ dcmtk-docker/
 │   ├── wait-for-pacs.sh                # Readiness polling
 │   └── tests/
 │       ├── test_ci_runtime_changes.py  # Tests for CI runtime path classification
+│       ├── test_entrypoint_recovery.py # Unit tests for storage sweep, quarantine, and index rebuild
 │       ├── test_healthcheck_pacs.py    # Unit tests for healthcheck-pacs.sh
 │       ├── test_pacs_cli.py            # Tests for pacs.sh CLI forwarding
 │       ├── test_pacs_compose_files.py  # Tests for Compose overlay preservation

@@ -256,6 +256,57 @@ test "$(count_find_responses "${find_out}")" -eq 1
 echo "PASS: active-load SIGKILL recovered with 0 orphans, 65 baseline instances intact, and PACS writable"
 POST_SIGKILL
 
+# Verify corrupt index.dat auto-recovery on pacs-server-2 (GENERATE_TEST_DATA=false).
+docker compose exec -T pacs-server-2 sh -c 'printf "CORRUPT_INDEX_HEADER_PAYLOAD\n" > "/dicom/db/${AE_TITLE}/index.dat"'
+docker compose restart -t 10 pacs-server-2
+docker compose up -d --no-build --wait --wait-timeout 120
+docker compose exec -T test-client bash -s -- "${WORK}" <<'POST_CORRUPT_IDX'
+set -euo pipefail
+source /tests/test-helpers.sh
+source /tests/integrity-helpers.sh
+w="$1"
+verify_instance_integrity "${w}/disjoint.tsv" "${w}/post-corrupt-idx" \
+    "${PACS2_HOST:-pacs-server-2}" "${PACS2_PORT:-${PACS_PORT:-11112}}" "${PACS2_AE_TITLE:-DCMTK_PAC2}"
+find_out=$(findscu -v -S -to 5 -aet "${AE_TITLE:-TEST_SCU}" -aec "${PACS2_AE_TITLE:-DCMTK_PAC2}" \
+    "${PACS2_HOST:-pacs-server-2}" "${PACS2_PORT:-${PACS_PORT:-11112}}" \
+    -k QueryRetrieveLevel=STUDY -k "StudyInstanceUID=${MANIFEST_OID_ROOT}.99.999" 2>&1 | tr -d '\0')
+grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${find_out}"
+test "$(count_find_responses "${find_out}")" -eq 1
+echo "PASS: corrupt index.dat auto-rebuilt on startup with 65 baseline instances and external study intact"
+POST_CORRUPT_IDX
+
+# Verify truncated index.dat reconciliation and collision-safe quarantine preservation.
+docker compose exec -T pacs-server-2 sh -c '
+    ae_dir="/dicom/db/${AE_TITLE}"
+    perl -e "truncate(\$ARGV[0], int((-s \$ARGV[0]) / 2)) or die \$!" "${ae_dir}/index.dat"
+    mkdir -p "${ae_dir}/.corrupt"
+    printf "FIRST_CORRUPT\n" > "${ae_dir}/.corrupt/CT_repeat_bad.dcm.corrupt"
+    printf "SECOND_CORRUPT\n" > "${ae_dir}/CT_repeat_bad.dcm"
+'
+docker compose restart -t 10 pacs-server-2
+docker compose up -d --no-build --wait --wait-timeout 120
+docker compose exec -T test-client bash -s -- "${WORK}" <<'POST_TRUNC_IDX'
+set -euo pipefail
+source /tests/test-helpers.sh
+source /tests/integrity-helpers.sh
+w="$1"
+pacs2_ae="${PACS2_AE_TITLE:-DCMTK_PAC2}"
+db2="/dicom/secondary-db/${pacs2_ae}"
+test ! -e "${db2}/CT_repeat_bad.dcm"
+grep -qx 'FIRST_CORRUPT' "${db2}/.corrupt/CT_repeat_bad.dcm.corrupt"
+sibling=$(find "${db2}/.corrupt" -maxdepth 1 -type f -name 'CT_repeat_bad.dcm.*.corrupt' -print -quit)
+test -n "${sibling}"
+grep -qx 'SECOND_CORRUPT' "${sibling}"
+verify_instance_integrity "${w}/disjoint.tsv" "${w}/post-trunc-idx" \
+    "${PACS2_HOST:-pacs-server-2}" "${PACS2_PORT:-${PACS_PORT:-11112}}" "${pacs2_ae}"
+find_out=$(findscu -v -S -to 5 -aet "${AE_TITLE:-TEST_SCU}" -aec "${pacs2_ae}" \
+    "${PACS2_HOST:-pacs-server-2}" "${PACS2_PORT:-${PACS_PORT:-11112}}" \
+    -k QueryRetrieveLevel=STUDY -k "StudyInstanceUID=${MANIFEST_OID_ROOT}.99.999" 2>&1 | tr -d '\0')
+grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${find_out}"
+test "$(count_find_responses "${find_out}")" -eq 1
+echo "PASS: truncated index.dat and collision-safe quarantine recovered cleanly"
+POST_TRUNC_IDX
+
 # Verify OID_ROOT and WLM_STATION_AE re-seeding quarantines corrupt .dcm files,
 # preserves externally stored non-seed studies, and cleanly replaces prior seed state.
 docker compose exec -T pacs-server sh -c 'find /dicom/db -mindepth 1 -delete 2>/dev/null || true'
