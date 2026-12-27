@@ -47,3 +47,24 @@ jobs:
           rm -f actionlint.tar.gz
       - name: Run actionlint
         run: ./actionlint .github/workflows/*.yml
+      - name: Verify all external GitHub Actions are SHA-pinned
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          bad = []
+          for p in [*sorted(pathlib.Path('.github/workflows').glob('*.yml')),
+                    *sorted(pathlib.Path('.github/actions').glob('*/action.yml'))]:
+              for lineno, line in enumerate(p.read_text().splitlines(), 1):
+                  m = re.match(r"^\s*-?\s*uses:\s*([^\s#]+)", line)
+                  if not m:
+                      continue
+                  ref = m.group(1).strip("'\"")
+                  if ref.startswith('./') or ref.startswith('docker://'):
+                      continue
+                  if not re.fullmatch(r".+@[0-9a-f]{40}", ref):
+                      bad.append(f"{p}:{lineno}: {ref}")
+          if bad:
+              print("Unpinned GitHub Actions:", *bad, sep="\n", file=sys.stderr)
+              sys.exit(1)
+          print("All external GitHub Actions are pinned to 40-char commit SHAs.")
+          PY

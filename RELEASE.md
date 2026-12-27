@@ -77,14 +77,19 @@ digest rather than an unmerged feature commit:
   attribution is permitted.
 
 > **Protection status:** `main` and `develop` require pull requests before
-> merging, enforce `strict: true` (branch must be up to date), and forbid
-> force-pushes and branch deletion.
+> merging, enforce `strict: true` (branch must be up to date), enforce rules for
+> administrators (`enforce_admins: true`), require conversation resolution
+> (`required_conversation_resolution: true`), forbid force-pushes and branch
+> deletion, and pair with `.github/CODEOWNERS` ownership rules. GitHub Actions
+> enforces `sha_pinning_required: true` across the repository.
 >
-> **Required checks:** `develop` and `main` require all checks from `Test Isolation`
-> and `Host tests`, plus `GitGuardian Security Checks`. `Documentation Audit`,
-> `Static Analysis` (`shellcheck`, `hadolint`, SHA256-verified `actionlint`),
-> `Scheduled Security Scan`, and `Release OCI Image` run automatically on
-> their configured triggers. Do not
+> **Required checks (31 contexts):** `develop` and `main` require every check from
+> `Test Isolation` (including `build shared CI image` and
+> `test-protocol-coverage.sh (isolated)`), `Host tests` (`host-tests`),
+> `Static Analysis` (`shellcheck`, `hadolint`, and SHA256-verified +
+> SHA-pin-checked `actionlint`), `Documentation Audit`, and
+> `GitGuardian Security Checks`. `Scheduled Security Scan` and
+> `Release OCI Image` run automatically on their configured triggers. Do not
 > rename or drop existing `Test Isolation` job display `name:` strings without
 > updating branch protection in sync. Inspect live rules with
 > `gh api repos/kcenon/dcmtk-docker/branches/<branch>/protection`.
