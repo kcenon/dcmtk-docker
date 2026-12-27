@@ -98,14 +98,17 @@ root filesystem read-only), and applies a signature-aware guard at
   `<name>.<epoch>.<n>.corrupt` sibling instead of overwriting prior evidence
   (non-`.dcm` suffix ensures re-indexing and manifest checks skip quarantined
   blobs). Any damage detected under `seed/` sets `PACS_SEED_DAMAGED=1`.
-- **Signature & seed-completeness skip**: after initial registration, `.indexed`
+- **Signature & damage-gated skip**: after initial registration, `.indexed`
   atomically records (`mktemp` + `mv -f`, preventing an `O_TRUNC` 0-byte crash
   window) `sig=<sha256>` computed from `OID_ROOT`, `GENERATE_PIXEL_DATA`,
   `PIXEL_DATA_PROFILE`, and per-modality `{CT,MR,CR}_PIXEL_{ROWS,COLS}`
   overrides. On subsequent starts with identical settings (`cat .indexed`
-  matches `sig=<current>`), seed regeneration is skipped only when `seed/` is
-  undamaged and holds the full manifest count (`13`); otherwise `seed/` is
-  regenerated and `index.dat` rebuilt automatically.
+  matches `sig=<current>`), seed regeneration is skipped unless
+  `sweep_pacs_storage` detected actual corruption under `seed/`
+  (`PACS_SEED_DAMAGED=1`); normal C-STORE updates with matching SOP Instance
+  UIDs legitimately unlink superseded `seed/` copies via DCMTK's
+  `removeDuplicateImage()`, so fewer than 13 files under `seed/` alone does not
+  trigger regeneration.
 - **Automatic `index.dat` reconciliation (`reconcile_pacs_index`)**: on every
   startup where a full seed rebuild did not already rebuild `index.dat`
   (including normal restarts of both `pacs-server` and `pacs-server-2`),
@@ -117,7 +120,9 @@ root filesystem read-only), and applies a signature-aware guard at
   automatically triggers `rebuild_pacs_index` (`rm -f index.dat`, recursive
   `dcmdump -q` body validation across all non-`.corrupt/` `*.dcm` files with
   quarantine on failure, automatic `seed/` self-healing when
-  `GENERATE_TEST_DATA=true`, and `dcmqridx` re-indexing of all healthy objects).
+  `GENERATE_TEST_DATA=true`, and `dcmqridx` re-indexing ordered with `seed/`
+  files first and depth-1 stored files second so newer C-STORE replacements
+  always supersede regenerated seed defaults).
 - **Clean rebuild on settings change**: when `sig=` changes (`current_sig` is
   non-empty and differs from `sig`), `${STORAGE_DIR}/${AE_TITLE}/seed` is
   removed cleanly before regenerating seed fixtures and running

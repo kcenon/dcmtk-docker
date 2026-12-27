@@ -127,8 +127,18 @@ rebuild_pacs_index() {
         PACS_SEED_DAMAGED=0
     fi
 
-    local healthy_count
-    healthy_count=$(find "${ae_dir}" -not -path "${ae_dir}/.corrupt/*" -type f -name '*.dcm' 2>/dev/null | wc -l | tr -d ' ')
+    local -a all_files=()
+    local f
+    if [ -d "${ae_dir}/seed" ]; then
+        while IFS= read -r -d '' f; do
+            all_files+=("${f}")
+        done < <(find "${ae_dir}/seed" -type f -name '*.dcm' -print0 2>/dev/null || true)
+    fi
+    while IFS= read -r -d '' f; do
+        all_files+=("${f}")
+    done < <(find "${ae_dir}" -not -path "${ae_dir}/.corrupt/*" -not -path "${ae_dir}/seed/*" -type f -name '*.dcm' -print0 2>/dev/null || true)
+
+    local healthy_count="${#all_files[@]}"
     if [ "${healthy_count}" -eq 0 ]; then
         log_info "No healthy DICOM files to index in ${ae_dir}; leaving archive empty."
         return 0
@@ -136,8 +146,7 @@ rebuild_pacs_index() {
 
     local err_file
     err_file=$(mktemp)
-    if find "${ae_dir}" -not -path "${ae_dir}/.corrupt/*" -type f -name '*.dcm' -exec \
-            dcmqridx "${ae_dir}" {} + >"${err_file}" 2>&1; then
+    if dcmqridx "${ae_dir}" "${all_files[@]}" >"${err_file}" 2>&1; then
         rm -f "${err_file}"
         log_info "Index rebuild complete (${healthy_count} files registered)."
         return 0

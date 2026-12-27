@@ -260,6 +260,7 @@ class EntrypointRecoveryTests(unittest.TestCase):
         self.assertEqual(len(calls), 1, calls)
         self.assertIn(str(ext_dcm), calls[0])
         self.assertIn(str(bad_seed), calls[0])
+        self.assertLess(calls[0].index(str(bad_seed)), calls[0].index(str(ext_dcm)))
 
 
 if __name__ == "__main__":

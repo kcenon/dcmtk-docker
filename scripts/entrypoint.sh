@@ -164,33 +164,15 @@ start_pacs_server() {
             if [ -s "$marker" ]; then
                 current_sig=$(cat "$marker" 2>/dev/null || true)
             fi
-            local expected_seed_count=13 existing_seed_count=0
-            if [ -f "${SCRIPT_DIR}/fixture-manifest.sh" ]; then
-                expected_seed_count=$(
-                    # shellcheck source=scripts/fixture-manifest.sh
-                    source "${SCRIPT_DIR}/fixture-manifest.sh"
-                    printf '%s' "${MANIFEST_TOTAL_COUNT:-13}"
-                )
-            elif [ -f /usr/local/bin/fixture-manifest.sh ]; then
-                expected_seed_count=$(
-                    # shellcheck disable=SC1091
-                    source /usr/local/bin/fixture-manifest.sh
-                    printf '%s' "${MANIFEST_TOTAL_COUNT:-13}"
-                )
-            fi
-            if [ -d "${seed_dir}" ]; then
-                existing_seed_count=$(find "${seed_dir}" -type f -name '*.dcm' 2>/dev/null | wc -l | tr -d ' ')
-            fi
-            if [ "${current_sig}" = "${sig}" ] \
-               && [ "${PACS_SEED_DAMAGED:-0}" -eq 0 ] \
-               && [ "${existing_seed_count}" -eq "${expected_seed_count}" ]; then
-                log_info "Skipping seed regeneration; seed signature and count (${existing_seed_count}) match at ${marker}"
+            if [ "${current_sig}" = "${sig}" ] && [ "${PACS_SEED_DAMAGED:-0}" -eq 0 ]; then
+                log_info "Skipping seed regeneration; seed signature matches at ${marker}"
             elif [ ! -x /usr/local/bin/generate-test-data.sh ]; then
                 log_info "generate-test-data.sh not found, skipping seed generation"
             else
                 if [ "${current_sig}" = "${sig}" ]; then
-                    log_warn "Seed directory damaged or incomplete (${existing_seed_count}/${expected_seed_count}); regenerating seed fixtures and index.dat..."
+                    log_warn "Seed directory corruption detected; regenerating seed fixtures and index.dat..."
                     rm -rf "${seed_dir}"
+                    PACS_SEED_DAMAGED=0
                 elif [ -n "${current_sig}" ]; then
                     log_info "Seed signature changed (${current_sig} -> ${sig}); rebuilding seed fixtures and index.dat..."
                     rm -rf "${seed_dir}"
