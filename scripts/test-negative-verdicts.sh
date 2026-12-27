@@ -157,7 +157,8 @@ dir="$1"
 cp /tests/test-all.sh "${dir}/test-all.sh"
 for s in test-echo.sh test-store.sh test-find.sh test-move.sh test-get.sh \
          test-pixeldata.sh test-worklist.sh test-adhoc-peers.sh \
-         test-adhoc-cmove.sh test-transfer-syntax.sh test-load-smoke.sh test-tls.sh; do
+         test-adhoc-cmove.sh test-transfer-syntax.sh test-load-smoke.sh \
+         test-protocol-coverage.sh test-tls.sh; do
     printf '#!/bin/sh\necho "[PASS] stub %s"\n' "$s" > "${dir}/${s}"
     chmod 0755 "${dir}/${s}"
 done

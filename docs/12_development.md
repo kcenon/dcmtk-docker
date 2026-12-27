@@ -75,6 +75,7 @@ dcmtk-docker/
 │   ├── test-pixeldata.sh               # PixelData smoke tests
 │   ├── test-transfer-syntax.sh         # Transfer-syntax compatibility tests
 │   ├── test-load-smoke.sh              # Operational load smoke tests
+│   ├── test-protocol-coverage.sh       # Deep IOD, UTF-8, private tag, PDU, and edge-case tests
 │   ├── test-concurrent-store.sh        # Concurrent C-STORE tests
 │   ├── test-restricted-mode.sh         # AE-whitelist rejection tests
 │   ├── test-worklist.sh                # Modality Worklist (findscu -W) tests

@@ -83,9 +83,10 @@ uncompressed data by default and opt-in lossless compressed transfer syntaxes.
 |------------|:------:|-------|
 | C-ECHO (Verification) | ✅ | Used as the DICOM-native healthcheck |
 | C-STORE (Storage) | ✅ | Indexed into a real queryable `index.dat` archive |
-| C-FIND (Query) | ✅ | Patient Root + Study Root; STUDY/SERIES levels tested |
-| C-MOVE (Retrieve) | ✅ | Cross-node; destination AE must be in the HostTable |
-| C-GET (Retrieve) | ✅ | `getscu` retrieves CT/MR/CR studies into fresh scratch directories; tests compare exact counts, SOP UIDs, metadata and full PixelData |
+| C-FIND (Query) | ✅ | Patient Root + Study Root (`PATIENT`/`STUDY`/`SERIES`/`IMAGE`), wildcards (`*`, `?`), date ranges |
+| C-MOVE (Retrieve) | ✅ | Cross-node (`STUDY`/`SERIES`/`IMAGE`) and unknown-destination refusal; destination AE must be in the HostTable |
+| C-GET (Retrieve) | ✅ | `getscu` retrieves CT/MR/CR studies plus `SERIES`, `IMAGE`, and empty queries; compares counts, SOP UIDs, metadata and full PixelData |
+| IOD & protocol coverage | ✅ | Covers RGB Secondary Capture, Multi-frame US, Basic Text SR, `ISO_IR 192` UTF-8, private tags, 4096B PDU fragmentation, unsupported TS rejection, and duplicate UID overwrite |
 | Uncompressed transfer syntaxes | ✅ | Implicit VR LE, Explicit VR LE, Explicit VR BE |
 | AE-title access control | ✅ | Opt-in restricted (whitelist) profile |
 | Non-root & read-only containers | ✅ | All five services (`pacs-server`, `pacs-server-2`, `storescp-receiver`, `mwl-server`, `test-client`) run non-root (`HOST_UID`/`HOST_GID` on `test-client`), drop `ALL` capabilities, and mount `read_only: true` (`/tmp` tmpfs) |
@@ -109,7 +110,7 @@ A unified CLI script wraps all common operations:
 | `./pacs.sh up` | Auto-setup `.env`, build & start all services, wait for health |
 | `./pacs.sh down` | Stop all services |
 | `./pacs.sh status` | Show service health, ports, and AE titles |
-| `./pacs.sh test [suite]` | Run tests (`all`, `echo`, `store`, `find`, `move`, `get`, `pixeldata`, `transfer-syntax`, `load-smoke`, `concurrent-store`, `worklist`, `adhoc-peers`, `adhoc-cmove`, `tls`) |
+| `./pacs.sh test [suite]` | Run tests (`all`, `echo`, `store`, `find`, `move`, `get`, `pixeldata`, `transfer-syntax`, `load-smoke`, `concurrent-store`, `worklist`, `adhoc-peers`, `adhoc-cmove`, `protocol-coverage`, `tls`) |
 | `./pacs.sh add-peer <name> <ae> <host> <port>` | Register an ad-hoc C-MOVE destination and restart the PACS |
 | `./pacs.sh logs [service]` | Tail logs (all or specific service) |
 | `./pacs.sh shell` | Interactive bash into test-client container |

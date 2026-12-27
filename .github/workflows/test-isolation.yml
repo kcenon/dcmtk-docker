@@ -247,6 +247,7 @@ jobs:
           - test-adhoc-peers.sh
           - test-transfer-syntax.sh
           - test-load-smoke.sh
+          - test-protocol-coverage.sh
     steps:
       - name: Require a successful path decision and image build
         env:

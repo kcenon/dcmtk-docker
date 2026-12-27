@@ -30,6 +30,7 @@ Part of the dcmtk-docker documentation; start from the [README](../README.md).
 ./pacs.sh test transfer-syntax  # Default and opt-in lossless transfer-syntax matrix
 ./pacs.sh test load-smoke # Operational load smoke (parallel C-STORE + C-FIND)
 ./pacs.sh test adhoc-cmove # Ad-hoc EXTRA_PEERS C-MOVE end-to-end (skips unless ADHOC_DEST_AE is set)
+./pacs.sh test protocol-coverage # Composite IODs, UTF-8, private tags, PDU, TS rejection, duplicate UID
 ./pacs.sh test tls        # mTLS verification across TLS-capable SCPs (skips unless TLS overlay active)
 ```
 
@@ -376,9 +377,11 @@ The PACS overlay has its own TLS check (`tests/test-tls.sh`).
 ## C-GET retrieval
 
 `./pacs.sh test get` runs `tests/test-get.sh`. It retrieves each CT, MR, and CR
-study with `getscu` into a new directory, requires final DIMSE Success, checks
-the exact instance count from `fixture-manifest.sh`, and compares every SOP
-UID, selected metadata field, and full PixelData against the source fixtures.
+study, the MR T1 `SERIES` slice, a single CR `IMAGE` instance, and a
+nonexistent zero-match study with `getscu` into fresh directories, requires final
+DIMSE Success, checks exact instance counts against `fixture-manifest.sh`, and
+compares every SOP UID, selected metadata field, and full PixelData against
+the source fixtures.
 Evidence remains under `/tmp/c-get-*`. Repeated runs use separate directories,
 so prior files cannot satisfy a failed retrieval.
 
@@ -387,3 +390,32 @@ needs no C-MOVE destination entry or separate receiver listener. The suite is
 part of `test-all.sh` and the isolation CI matrix, and seeds an empty PACS
 when run alone. Metadata-only fixtures are supported; enabling
 `GENERATE_PIXEL_DATA=true` also verifies complete image payloads.
+
+In addition, `tests/test-find.sh` covers both Patient Root (`-P`) and Study
+Root (`-S`) across `PATIENT`/`STUDY`/`SERIES`/`IMAGE` levels, `?` single-char
+wildcards, `AccessionNumber`, and open-ended date ranges (`20240201-`), while
+`tests/test-move.sh` covers `STUDY`/`SERIES`/`IMAGE` C-MOVE retrieval and
+`MoveDestinationUnknown` rejection.
+
+## Deep protocol and capability coverage
+
+`./pacs.sh test protocol-coverage` (implemented in
+`tests/test-protocol-coverage.sh`, wired into `test-all.sh` and CI matrix
+isolation) tests extended DICOM protocol interoperability in disjoint
+`${OID_ROOT}.70.*` studies:
+
+- **RGB Secondary Capture**: 8-bit `SamplesPerPixel=3` `RGB` image rendered
+  via `dcm2pnm` (`P6`), archived, queried, retrieved with `getscu`, and checked
+  for byte-identical PixelData SHA-256.
+- **Multi-frame Ultrasound**: 4-frame `UltrasoundMultiframeImageStorage` verified
+  with `dcm2pnm +F`, C-STORE, C-FIND, C-MOVE, and C-GET byte-for-byte PixelData.
+- **Structured Report**: `BasicTextSRStorage` container/text object without
+  PixelData verified end-to-end across store, SERIES `Modality=SR` query,
+  C-MOVE, and C-GET.
+- **UTF-8 character set (`ISO_IR 192`)**: Korean Hangul and Latin umlaut strings
+  preserved across `dump2dcm`, C-STORE, C-FIND, and C-GET.
+- **Private tags & PDU fragmentation**: custom private creator/data elements
+  and `128x128` round-trips with `--max-pdu 4096`.
+- **Negative TS rejection & duplicate UID overwrite**: rejects compressed
+  transfer syntaxes absent from the active PACS preset and verifies
+  overwrite semantics when re-storing the same `SOPInstanceUID`.

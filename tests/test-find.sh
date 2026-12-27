@@ -227,6 +227,71 @@ run_find_none_test "modality ${MANIFEST_NONEXISTENT_MODALITY} absent from CT stu
         -k Modality="${MANIFEST_NONEXISTENT_MODALITY}" \
         -k SeriesInstanceUID || true
 
+# ── Patient Root & Extended Q/R Level Coverage ────────
+
+# Test 12: Patient Root PATIENT level
+run_find_test "Patient Root PATIENT level (${MANIFEST_CT_PATIENT_ID})" exact 1 \
+    findscu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
+        -P "${PACS_HOST}" "${PACS_PORT}" \
+        -k QueryRetrieveLevel=PATIENT \
+        -k PatientID="${MANIFEST_CT_PATIENT_ID}" \
+        -k PatientName || true
+
+# Test 13: Patient Root STUDY level
+run_find_test "Patient Root STUDY level (${MANIFEST_MR_PATIENT_ID})" exact 1 \
+    findscu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
+        -P "${PACS_HOST}" "${PACS_PORT}" \
+        -k QueryRetrieveLevel=STUDY \
+        -k PatientID="${MANIFEST_MR_PATIENT_ID}" \
+        -k StudyInstanceUID || true
+
+# Test 14: Patient Root SERIES level
+run_find_test "Patient Root SERIES level (${MANIFEST_MR_PATIENT_ID})" exact "${MANIFEST_MR_SERIES_COUNT}" \
+    findscu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
+        -P "${PACS_HOST}" "${PACS_PORT}" \
+        -k QueryRetrieveLevel=SERIES \
+        -k PatientID="${MANIFEST_MR_PATIENT_ID}" \
+        -k StudyInstanceUID="${MANIFEST_MR_STUDY_UID}" \
+        -k SeriesInstanceUID || true
+
+# Test 15: Patient Root IMAGE level
+run_find_test "Patient Root IMAGE level (CT series)" exact "${MANIFEST_CT_COUNT}" \
+    findscu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
+        -P "${PACS_HOST}" "${PACS_PORT}" \
+        -k QueryRetrieveLevel=IMAGE \
+        -k PatientID="${MANIFEST_CT_PATIENT_ID}" \
+        -k StudyInstanceUID="${MANIFEST_CT_STUDY_UID}" \
+        -k SeriesInstanceUID="${MANIFEST_CT_SERIES_UID}" \
+        -k SOPInstanceUID || true
+
+# Test 16: Study Root IMAGE level
+run_find_test "Study Root IMAGE level (CR series)" exact "${MANIFEST_CR_COUNT}" \
+    findscu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
+        -S "${PACS_HOST}" "${PACS_PORT}" \
+        -k QueryRetrieveLevel=IMAGE \
+        -k StudyInstanceUID="${MANIFEST_CR_STUDY_UID}" \
+        -k SeriesInstanceUID="${MANIFEST_CR_SERIES_UID}" \
+        -k SOPInstanceUID \
+        -k InstanceNumber || true
+
+# Test 17: Single-character '?' wildcard + AccessionNumber match
+run_find_test "single-char wildcard ? + AccessionNumber filter" exact 1 \
+    findscu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
+        -S "${PACS_HOST}" "${PACS_PORT}" \
+        -k QueryRetrieveLevel=STUDY \
+        -k PatientID="PAT00?" \
+        -k AccessionNumber="${MANIFEST_CT_ACCESSION}" \
+        -k StudyInstanceUID || true
+
+# Test 18: Open-ended date range (20240201-) scoped to PAT00* matches MR + CR only
+run_find_test "open-ended date range 20240201- scoped to PAT00*" exact 2 \
+    findscu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
+        -S "${PACS_HOST}" "${PACS_PORT}" \
+        -k QueryRetrieveLevel=STUDY \
+        -k PatientID="PAT00*" \
+        -k StudyDate="20240201-" \
+        -k StudyInstanceUID || true
+
 # ── Summary ───────────────────────────────────────────
 print_summary "C-FIND"
 [ "${TEST_FAILED}" -eq 0 ]
