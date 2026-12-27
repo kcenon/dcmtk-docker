@@ -231,7 +231,8 @@ elif a and a[0] == 'inspect':
 
     def test_valid_tests_accepts_tls_and_adhoc_cmove(self):
         for suite, script in (("tls", "/tests/test-tls.sh"),
-                              ("adhoc-cmove", "/tests/test-adhoc-cmove.sh")):
+                              ("adhoc-cmove", "/tests/test-adhoc-cmove.sh"),
+                              ("protocol-coverage", "/tests/test-protocol-coverage.sh")):
             with self.subTest(suite=suite):
                 (self.path / "calls.jsonl").unlink(missing_ok=True)
                 self.assertEqual(
