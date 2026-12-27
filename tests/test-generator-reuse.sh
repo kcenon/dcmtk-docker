@@ -177,6 +177,33 @@ s8_missing_file() {
     [ "${n}" -eq "${EXPECTED_OWN}" ] || { echo "own files: ${n}, expected ${EXPECTED_OWN}"; return 1; }
 }
 
+# A corrupted middle own file triggers regeneration and restores valid DICOM.
+s9_corrupted_middle_file() {
+    local d="${WORK_DIR}/s9" n
+    gen "${d}" || return 1
+    age_own_files "${d}"
+    : > "${d}/ct/ct_pat001_3.dcm"
+    gen "${d}" || return 1
+    n=$(rewritten_count "${d}")
+    [ "${n}" -eq "${EXPECTED_OWN}" ] || { echo "rewritten files: ${n}, expected ${EXPECTED_OWN}"; return 1; }
+    [ -s "${d}/ct/ct_pat001_3.dcm" ] || { echo "ct_pat001_3.dcm is empty after rewrite"; return 1; }
+    dcmftest "${d}/ct/ct_pat001_3.dcm" >/dev/null || { echo "ct_pat001_3.dcm failed dcmftest"; return 1; }
+}
+
+# A stray .dcm inside a managed directory is purged and exact count restored.
+s10_stray_file_in_managed_dir() {
+    local d="${WORK_DIR}/s10" n
+    gen "${d}" || return 1
+    cp "${d}/ct/ct_pat001_1.dcm" "${d}/ct/stray.dcm"
+    gen "${d}" || return 1
+    if [ -e "${d}/ct/stray.dcm" ]; then
+        echo "stray.dcm still present after rewrite"
+        return 1
+    fi
+    n=$(own_count "${d}")
+    [ "${n}" -eq "${EXPECTED_OWN}" ] || { echo "own files: ${n}, expected ${EXPECTED_OWN}"; return 1; }
+}
+
 print_header "Test Data Generator Reuse"
 
 check "empty folder is generated" s1_empty_folder
@@ -192,6 +219,8 @@ check "new Columns write the output again" \
 check "new OID_ROOT writes the output again" \
     s_rewrite s7 "" "OID_ROOT=2.25.138" uids_use_new_root
 check "a missing own file writes the output again" s8_missing_file
+check "a corrupted middle file writes the output again" s9_corrupted_middle_file
+check "a stray file in managed dir is removed on rewrite" s10_stray_file_in_managed_dir
 
 print_summary "Generator"
 [ "${TEST_FAILED}" -eq 0 ]

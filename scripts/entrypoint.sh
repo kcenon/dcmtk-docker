@@ -97,6 +97,17 @@ start_pacs_server() {
     # Create storage directory for this AE
     mkdir -p "${STORAGE_DIR}/${AE_TITLE}"
 
+    # Remove 0-byte crash-orphan .dcm files left by mid-transfer kills before
+    # dcmqridx/dcmqrscp touches the database directory.
+    local orphans_removed=0 orphan_file
+    while IFS= read -r -d '' orphan_file; do
+        rm -f "${orphan_file}"
+        orphans_removed=$((orphans_removed + 1))
+    done < <(find "${STORAGE_DIR}/${AE_TITLE}" -maxdepth 1 -type f -name '*.dcm' -size 0 -print0 2>/dev/null || true)
+    if [ "${orphans_removed}" -gt 0 ]; then
+        log_warn "Removed ${orphans_removed} zero-byte crash-orphan .dcm file(s) from ${STORAGE_DIR}/${AE_TITLE}"
+    fi
+
     # Process config template with an explicit variable allowlist.
     if [ -f "${CONFIG_TEMPLATE}" ]; then
         log_info "Processing config template: ${CONFIG_TEMPLATE}"
@@ -154,19 +165,30 @@ start_pacs_server() {
             elif [ ! -x /usr/local/bin/generate-test-data.sh ]; then
                 log_info "generate-test-data.sh not found, skipping seed generation"
             else
+                if [ -n "${current_sig}" ]; then
+                    log_info "Seed signature changed (${current_sig} -> ${sig}); rebuilding seed fixtures and index.dat..."
+                    rm -rf "${seed_dir}"
+                    rm -f "${STORAGE_DIR}/${AE_TITLE}/index.dat"
+                fi
                 log_info "Generating synthetic seed fixtures into ${seed_dir}..."
                 /usr/local/bin/generate-test-data.sh "${seed_dir}"
                 local dcm_count
-                dcm_count=$(find "${seed_dir}" -name "*.dcm" 2>/dev/null | wc -l)
-                if [ "$dcm_count" -gt 0 ]; then
-                    log_info "Registering ${dcm_count} seed DICOM files with PACS database..."
-                    if find "${seed_dir}" -name "*.dcm" -exec \
-                            dcmqridx "${STORAGE_DIR}/${AE_TITLE}" {} + 2>/dev/null; then
-                        printf '%s\n' "${sig}" > "$marker"
-                        log_info "Indexing complete; marker signature written to ${marker}"
-                    else
-                        log_warn "dcmqridx returned non-zero; marker not updated (will retry next start)"
-                    fi
+                dcm_count=$(find "${seed_dir}" -type f -name "*.dcm" 2>/dev/null | wc -l | tr -d ' ')
+                if [ "$dcm_count" -eq 0 ]; then
+                    log_error "Seed generator produced 0 DICOM files in ${seed_dir}"
+                    exit 1
+                fi
+                log_info "Registering DICOM files with PACS database (${dcm_count} seed files)..."
+                if find "${STORAGE_DIR}/${AE_TITLE}" -type f -name "*.dcm" -exec \
+                        dcmqridx "${STORAGE_DIR}/${AE_TITLE}" {} + >/tmp/dcmqridx.err 2>&1; then
+                    rm -f /tmp/dcmqridx.err
+                    printf '%s\n' "${sig}" > "$marker"
+                    log_info "Indexing complete; marker signature written to ${marker}"
+                else
+                    log_error "dcmqridx failed while indexing ${STORAGE_DIR}/${AE_TITLE}:"
+                    cat /tmp/dcmqridx.err >&2 || true
+                    rm -f /tmp/dcmqridx.err
+                    exit 1
                 fi
             fi
         fi
