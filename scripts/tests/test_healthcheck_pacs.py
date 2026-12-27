@@ -167,6 +167,27 @@ class HealthcheckPacsTests(unittest.TestCase):
             "-verify_return_error",
         ]])
 
+    def test_tls_prefix_lookalike_san_does_not_false_match(self):
+        for san in (
+            "X509v3 Subject Alternative Name:\n    DNS:localhost.localdomain\n",
+            "X509v3 Subject Alternative Name:\n    IP Address:127.0.0.10\n",
+        ):
+            with self.subTest(san=san):
+                self.calls.unlink(missing_ok=True)
+                proc, calls = self.run_hc({
+                    "TLS_ENABLED": "true",
+                    "FAKE_SAN": san,
+                })
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(calls, [[
+                    "openssl", "s_client",
+                    "-connect", "localhost:11112",
+                    "-CAfile", str(self.client_certs / "ca-cert.pem"),
+                    "-cert", str(self.client_certs / "client-cert.pem"),
+                    "-key", str(self.client_certs / "client-key.pem"),
+                    "-verify_return_error",
+                ]])
+
 
 if __name__ == "__main__":
     unittest.main()

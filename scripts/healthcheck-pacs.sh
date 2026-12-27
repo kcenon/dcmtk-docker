@@ -28,9 +28,9 @@ if [ "${TLS_ENABLED}" = "true" ]; then
 
     connect_target="localhost:${DICOM_PORT}"
     set --
-    if grep -q 'DNS:localhost' <<<"${san_ext}"; then
+    if grep -Eq '(^|[,[:space:]])DNS:localhost($|[,[:space:]])' <<<"${san_ext}"; then
         set -- -servername localhost -verify_hostname localhost
-    elif grep -q 'IP Address:127\.0\.0\.1' <<<"${san_ext}"; then
+    elif grep -Eq '(^|[,[:space:]])IP Address:127\.0\.0\.1($|[,[:space:]])' <<<"${san_ext}"; then
         connect_target="127.0.0.1:${DICOM_PORT}"
         set -- -verify_ip 127.0.0.1
     fi

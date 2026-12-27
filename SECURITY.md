@@ -48,15 +48,19 @@ deployments without external network controls:
   (`+tls` / `+cf` / `-rc`) on `pacs-server`, `pacs-server-2`, and
   `storescp-receiver`. `ca-key.pem` is generated ephemerally during signing and
   deleted immediately (never persisted to any runtime volume),
+  `gen-certs.sh` installs all PEM and `.san.sig` files atomically via
+  same-volume `mktemp` + `chmod` + `mv -f` staging under `flock`,
   `server-key.pem` (`0600`) stays isolated in `tls-certs`, and `test-client`
   mounts only `tls-client-certs` (`ca-cert.pem` and `0640` client keypair);
-  SCPs mount `tls-client-certs` so `gen-certs.sh` can initialize client
-  credentials and `healthcheck-pacs.sh` can self-probe with `-verify_return_error`
-  plus `-verify_hostname` / `-verify_ip`. `docker-compose.restricted.yml` and
-  `docker-compose.tls.yml` stack in either `-f` order via `healthcheck-pacs.sh`
-  without downgrading mTLS healthchecks or losing `pacs-server`'s `180s`
-  `start_period`. Outgoing C-MOVE sub-associations, `movescu`, and `wlmscpfs`
-  remain cleartext in DCMTK 3.6.9.
+  SCPs share one test-harness PKI trust domain (`tls-certs` + `tls-client-certs`)
+  so any SCP can initialize credentials and `healthcheck-pacs.sh` can self-probe
+  with delimiter-anchored SAN matching (`-verify_return_error` plus
+  `-verify_hostname` / `-verify_ip`), and `tests/test-tls.sh` verifies live
+  `-verify_hostname` SAN matching against all three TLS SCPs.
+  `docker-compose.restricted.yml` and `docker-compose.tls.yml` stack in either
+  `-f` order via `healthcheck-pacs.sh` without downgrading mTLS healthchecks or
+  losing `pacs-server`'s `180s` `start_period`. Outgoing C-MOVE
+  sub-associations, `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9.
 - **Supply chain & vulnerability scanning**: base image pinned by SHA256 digest,
   GitHub Actions repository policy restricts external actions to an explicit
   allowlist (`allowed_actions: selected` — GitHub-owned, verified creators, and

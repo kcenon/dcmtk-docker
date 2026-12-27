@@ -134,6 +134,14 @@ test ! -e "${lc_dir}/srv/ca-key.pem"
 test ! -e "${lc_dir}/cli/ca-key.pem"
 test ! -e "${lc_dir}/cli/server-key.pem"
 test ! -e "${lc_dir}/cli/server-cert.pem"
+test "$(stat -c '%a' "${lc_dir}/srv/server-key.pem")" = "600"
+test "$(stat -c '%a' "${lc_dir}/srv/server-cert.pem")" = "644"
+test "$(stat -c '%a' "${lc_dir}/srv/ca-cert.pem")" = "644"
+test "$(stat -c '%a' "${lc_dir}/srv/.san.sig")" = "644"
+test "$(stat -c '%a' "${lc_dir}/cli/client-key.pem")" = "640"
+test "$(stat -c '%a' "${lc_dir}/cli/client-cert.pem")" = "644"
+test "$(stat -c '%a' "${lc_dir}/cli/ca-cert.pem")" = "644"
+test -z "$(find "${lc_dir}/srv" "${lc_dir}/cli" -name '*.tmp.*' 2>/dev/null || true)"
 openssl verify -CAfile "${lc_dir}/srv/ca-cert.pem" -purpose sslserver "${lc_dir}/srv/server-cert.pem" >/dev/null
 openssl verify -CAfile "${lc_dir}/cli/ca-cert.pem" -purpose sslclient "${lc_dir}/cli/client-cert.pem" >/dev/null
 serial1=$(openssl x509 -in "${lc_dir}/srv/server-cert.pem" -noout -serial)
