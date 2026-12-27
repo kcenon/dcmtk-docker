@@ -30,8 +30,12 @@ run_find_test() {
 
     # Capture findscu output stripped of NUL bytes so `ignored null byte`
     # warnings from shell variable assignment do not appear in test logs.
-    local output
-    output=$("$@" 2>&1 | tr -d '\0' || true)
+    # Require exit 0 and Final Find Response (Success) in addition to the count.
+    local output rc=0 final=missing
+    output=$("$@" 2>&1 | tr -d '\0') || rc=$?
+    if grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${output}"; then
+        final=success
+    fi
 
     # Count pending C-FIND responses (one per match). See
     # count_find_responses in test-helpers.sh.
@@ -53,12 +57,12 @@ run_find_test() {
             ;;
     esac
 
-    if [ "${ok}" = true ]; then
+    if [ "${rc}" -eq 0 ] && [ "${final}" = success ] && [ "${ok}" = true ]; then
         print_pass "C-FIND: ${description} (found ${match_count}, ${expectation})"
         TEST_PASSED=$((TEST_PASSED + 1))
         return 0
     else
-        print_fail "C-FIND: ${description} (found ${match_count}, ${expectation})"
+        print_fail "C-FIND: ${description} (exit ${rc}, final ${final}, found ${match_count}, ${expectation})"
         if [ "${VERBOSE}" = "true" ]; then
             echo "${output}" | tail -10 | while IFS= read -r line; do
                 print_verbose "${line}"

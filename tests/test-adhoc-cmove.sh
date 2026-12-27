@@ -27,7 +27,7 @@ TEST_DATA_DIR="${TEST_DATA_DIR:-/dicom/testdata}"
 # HostTable. Empty -> skip (default test-all.sh run).
 ADHOC_DEST_AE="${ADHOC_DEST_AE:-}"
 RECEIVER_STORAGE_DIR="$(receiver_storage_dir)"
-MOVE_SETTLE_SECONDS="${MOVE_SETTLE_SECONDS:-2}"
+MOVE_SETTLE_TIMEOUT="${MOVE_SETTLE_TIMEOUT:-10}"
 
 print_header "Ad-hoc C-MOVE End-to-End Test"
 
@@ -54,7 +54,7 @@ run_test "C-MOVE CT study to ad-hoc destination ${ADHOC_DEST_AE} (EXTRA_PEERS-on
         -S "${PACS_HOST}" "${PACS_PORT}" \
         -k QueryRetrieveLevel=STUDY \
         -k StudyInstanceUID="${CT_STUDY_UID}" || true
-sleep "${MOVE_SETTLE_SECONDS}"
+wait_for_receiver_count "${CT_EXPECTED}" "${MOVE_SETTLE_TIMEOUT}" "${RECEIVER_STORAGE_DIR}"
 verify_move_count "ad-hoc destination received the CT study" "${CT_EXPECTED}" "${RECEIVER_STORAGE_DIR}" || true
 verify_move_uids  "ad-hoc destination CT study UIDs"         "${CT_STUDY_UID}" "" "${RECEIVER_STORAGE_DIR}" || true
 

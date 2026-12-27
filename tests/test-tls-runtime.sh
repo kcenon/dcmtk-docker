@@ -88,8 +88,12 @@ print_pass 'TLS runtime: C-STORE preserves UID, metadata and complete PixelData'
 plain_rc=0
 timeout 10 echoscu -to 3 -aet TLS_RUNTIME_SCU -aec TLS_RUNTIME_SCP \
     127.0.0.1 "$PORT" > "${WORK}/plaintext.log" 2>&1 || plain_rc=$?
-if [ "$plain_rc" -eq 0 ] || [ "$plain_rc" -eq 124 ] || [ "$plain_rc" -eq 137 ]; then
-    print_fail "TLS runtime: plaintext was accepted or timed out (rc=${plain_rc})"
+plain_out=$(cat "${WORK}/plaintext.log" 2>/dev/null || true)
+if [ "$plain_rc" -eq 0 ] || [ "$plain_rc" -eq 124 ] || [ "$plain_rc" -eq 137 ] \
+   || ! grep -Eqi 'Association Request Failed|TCP Initialization Error|Peer aborted|Connection reset|EOF|closed|Protocol Error|TLS|SSL|handshake' <<<"${plain_out}" \
+   || grep -Eqi 'Invalid parameter|usage:|No such file|Unknown option' <<<"${plain_out}"; then
+    cat "${WORK}/plaintext.log" 2>/dev/null || true
+    print_fail "TLS runtime: plaintext rejection assertion failed (rc=${plain_rc})"
     exit 1
 fi
 mkdir -p "${WORK}/rogue"
@@ -102,8 +106,12 @@ timeout 10 echoscu -to 3 \
     +cf "${CERT}/ca-cert.pem" -rc \
     -aet TLS_RUNTIME_SCU -aec TLS_RUNTIME_SCP \
     127.0.0.1 "$PORT" > "${WORK}/rogue.log" 2>&1 || rogue_rc=$?
-if [ "$rogue_rc" -eq 0 ] || [ "$rogue_rc" -eq 124 ] || [ "$rogue_rc" -eq 137 ]; then
-    print_fail "TLS runtime: untrusted client certificate was accepted or timed out (rc=${rogue_rc})"
+rogue_out=$(cat "${WORK}/rogue.log" 2>/dev/null || true)
+if [ "$rogue_rc" -eq 0 ] || [ "$rogue_rc" -eq 124 ] || [ "$rogue_rc" -eq 137 ] \
+   || ! grep -Eqi 'TLS|SSL|certificate|alert|handshake|Association Request Failed|Peer aborted|Connection reset|EOF|closed' <<<"${rogue_out}" \
+   || grep -Eqi 'Invalid parameter|usage:|No such file|Unknown option' <<<"${rogue_out}"; then
+    cat "${WORK}/rogue.log" 2>/dev/null || true
+    print_fail "TLS runtime: untrusted cert rejection assertion failed (rc=${rogue_rc})"
     exit 1
 fi
 # The negative result counts only while our listener remains alive and healthy.

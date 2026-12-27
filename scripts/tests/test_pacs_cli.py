@@ -229,6 +229,119 @@ elif a and a[0] == 'inspect':
                       "DCMTK_PACS", "11112", "DCMTK_WLM", "11115", "healthy"):
             self.assertIn(token, proc.stdout)
 
+    def test_valid_tests_accepts_tls_and_adhoc_cmove(self):
+        for suite, script in (("tls", "/tests/test-tls.sh"),
+                              ("adhoc-cmove", "/tests/test-adhoc-cmove.sh")):
+            with self.subTest(suite=suite):
+                (self.path / "calls.jsonl").unlink(missing_ok=True)
+                self.assertEqual(
+                    self.run_cli(suite),
+                    ["compose", "exec", "-T", "test-client", "bash", script],
+                )
+
+    def test_add_peer_strips_quotes_and_fails_nonzero_when_unhealthy(self):
+        env_file = self.path / ".env"
+        env_file.write_text('EXTRA_PEERS="a=AE1:h1:11114"\n')
+        unhealthy = self.path / "docker"
+        unhealthy.write_text("""#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+with open(os.environ['DOCKER_CALLS'], 'a') as f:
+    f.write(json.dumps(a) + '\\n')
+if a[:3] == ['compose', 'ps', '-q']:
+    print('container-' + a[3])
+elif a and a[0] == 'inspect':
+    if 'Health' in a[1]:
+        print('starting' if 'pacs-server-2' in a[-1] else 'healthy')
+    else:
+        print('running')
+""")
+        unhealthy.chmod(0o755)
+        env = dict(self.env, PACS_RESTART_WAIT_TIMEOUT="1")
+        proc = subprocess.run(
+            ["bash", str(self.path / "pacs.sh"), "add-peer", "extra", "EX_AE", "h2", "11115"],
+            env=env, capture_output=True, text=True, timeout=10,
+        )
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("EXTRA_PEERS=a=AE1:h1:11114 extra=EX_AE:h2:11115\n", env_file.read_text())
+
+    def test_clean_pacs_storage_fails_nonzero_when_pacs_fails_restart(self):
+        marker = self.path / "restarted"
+        fake = self.path / "docker"
+        fake.write_text(f"""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+a = sys.argv[1:]
+with open(os.environ['DOCKER_CALLS'], 'a') as f:
+    f.write(json.dumps(a) + '\\n')
+if a[:2] == ['compose', 'restart']:
+    Path({str(marker)!r}).touch()
+elif a[:3] == ['compose', 'ps', '-q']:
+    print('container-' + a[3])
+elif a and a[0] == 'inspect':
+    if 'Health' in a[1]:
+        print('starting' if Path({str(marker)!r}).exists() and 'pacs-server' in a[-1] else 'healthy')
+    else:
+        print('running')
+""")
+        fake.chmod(0o755)
+        env = dict(self.env, PACS_RESTART_WAIT_TIMEOUT="1")
+        proc = subprocess.run(
+            ["bash", str(self.path / "pacs.sh"), "test", "store"],
+            env=env, capture_output=True, text=True, timeout=10,
+        )
+        self.assertNotEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
+        self.assertFalse(any(c[:2] == ["compose", "exec"] and "/tests/test-store.sh" in c for c in calls))
+
+    def test_echo_uses_mtls_on_tls_stack_except_mwl(self):
+        tls_env = dict(self.env, PATH=self._minimal_bin(with_echoscu=True))
+        fake = Path(tls_env["PATH"].split(os.pathsep)[0]) / "docker"
+        fake.write_text("""#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+with open(os.environ['DOCKER_CALLS'], 'a') as f:
+    f.write(json.dumps(a) + '\\n')
+if a[:3] == ['compose', 'ps', '-q']:
+    print('container-' + a[3])
+elif a and a[0] == 'inspect':
+    fmt, cid = a[1], a[-1]
+    if 'Config.Env' in fmt:
+        print('TLS_ENABLED=true' if cid == 'container-test-client' else 'ROLE=other')
+    else:
+        print('healthy' if 'Health' in fmt else 'running')
+""")
+        fake.chmod(0o755)
+        tls_cases = [
+            ([], "pacs-server", "11112", "DCMTK_PACS"),
+            (["localhost", "11113"], "pacs-server-2", "11112", "DCMTK_PAC2"),
+            (["127.0.0.1", "11114"], "storescp-receiver", "11112", "STORE_SCP"),
+        ]
+        for args, host, port, ae in tls_cases:
+            with self.subTest(tls_args=args):
+                (self.path / "calls.jsonl").unlink(missing_ok=True)
+                proc = subprocess.run(["bash", str(self.path / "pacs.sh"), "echo", *args],
+                                      env=tls_env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
+                self.assertFalse(any(c and c[0] == "HOST_ECHOSCU" for c in calls))
+                exec_call = next(c for c in calls if c[:2] == ["compose", "exec"])
+                self.assertEqual(exec_call, [
+                    "compose", "exec", "-T", "test-client", "echoscu",
+                    "+tls", "/dicom/certs/client-key.pem", "/dicom/certs/client-cert.pem",
+                    "+cf", "/dicom/certs/ca-cert.pem", "-rc",
+                    "-aet", "TEST_SCU", "-aec", ae, host, port,
+                ])
+
+        (self.path / "calls.jsonl").unlink(missing_ok=True)
+        wlm_proc = subprocess.run(
+            ["bash", str(self.path / "pacs.sh"), "echo", "localhost", "11115"],
+            env=tls_env, capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(wlm_proc.returncode, 0, wlm_proc.stdout + wlm_proc.stderr)
+        wlm_calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
+        self.assertIn(["HOST_ECHOSCU", "-aet", "TEST_SCU", "-aec", "DCMTK_WLM", "localhost", "11115"], wlm_calls)
+
 
 if __name__ == "__main__":
     unittest.main()

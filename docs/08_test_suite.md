@@ -29,6 +29,8 @@ Part of the dcmtk-docker documentation; start from the [README](../README.md).
 ./pacs.sh test get       # C-GET study retrieval and exact content checks
 ./pacs.sh test transfer-syntax  # Default and opt-in lossless transfer-syntax matrix
 ./pacs.sh test load-smoke # Operational load smoke (parallel C-STORE + C-FIND)
+./pacs.sh test adhoc-cmove # Ad-hoc EXTRA_PEERS C-MOVE end-to-end (skips unless ADHOC_DEST_AE is set)
+./pacs.sh test tls        # mTLS verification across TLS-capable SCPs (skips unless TLS overlay active)
 ```
 
 ### Transfer syntax compatibility
@@ -200,7 +202,7 @@ wiped safely.
 
 | Path | Kind | Tracked | Notes |
 |------|------|---------|-------|
-| `data/dicom-templates/` | Source fixture | Yes | `*.dump` templates consumed by the generator; never delete |
+| `data/dicom-templates/` | Reference template | Yes | Reference `dump2dcm` templates preserved by `clean-data`; `scripts/generate-test-data.sh` generates dumps inline from `fixture-manifest.sh` |
 | `data/ct/`, `data/mr/`, `data/cr/` | Generated | No | Synthetic DICOM written on first `./pacs.sh up` |
 | `data/dicom-output/`, `data/received/` | Generated | No | Test runtime artifacts |
 

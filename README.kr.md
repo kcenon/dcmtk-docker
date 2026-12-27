@@ -102,7 +102,7 @@ DICOMweb, MPPS, Storage Commitment 워크플로는 [Orthanc](https://www.orthanc
 | `./pacs.sh up` | `.env` 자동 설정, 이미지 빌드 및 서비스 기동, 헬스 대기 |
 | `./pacs.sh down` | 모든 서비스 중지 |
 | `./pacs.sh status` | 서비스 상태, 포트, AE Title 출력 |
-| `./pacs.sh test [suite]` | 테스트 실행 (`all`, `echo`, `store`, `find`, `move`, `get`, `pixeldata`, `transfer-syntax`, `load-smoke`, `concurrent-store`, `worklist`, `adhoc-peers`) |
+| `./pacs.sh test [suite]` | 테스트 실행 (`all`, `echo`, `store`, `find`, `move`, `get`, `pixeldata`, `transfer-syntax`, `load-smoke`, `concurrent-store`, `worklist`, `adhoc-peers`, `adhoc-cmove`, `tls`) |
 | `./pacs.sh add-peer <name> <ae> <host> <port>` | 동적 C-MOVE 목적지 등록 및 PACS 재시작 |
 | `./pacs.sh logs [service]` | 로그 실시간 조회 |
 | `./pacs.sh shell` | `test-client` 컨테이너 bash 셸 실행 |
