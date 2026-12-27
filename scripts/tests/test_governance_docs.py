@@ -190,7 +190,47 @@ class GovernanceDocsTests(unittest.TestCase):
                 text,
                 f"{wf.name}: uses deprecated actions/attest-sbom; migrate to actions/attest",
             )
+            self.assertRegex(
+                text,
+                r"(?m)^\s*workflow_dispatch:\s*$",
+                f"{wf.name}: missing workflow_dispatch trigger",
+            )
             lines = text.splitlines()
+            in_jobs = False
+            current_job: str | None = None
+            job_blocks: dict[str, list[str]] = {}
+            for line in lines:
+                if re.match(r"^jobs:\s*$", line):
+                    in_jobs = True
+                    continue
+                if in_jobs and line and not line[0].isspace() and not line.startswith("#"):
+                    in_jobs = False
+                    current_job = None
+                    continue
+                if not in_jobs:
+                    continue
+                job_match = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+                if job_match:
+                    current_job = job_match.group(1)
+                    job_blocks[current_job] = []
+                elif current_job is not None:
+                    job_blocks[current_job].append(line)
+            self.assertTrue(job_blocks, f"{wf.name}: no jobs found under jobs:")
+            for job_id, job_lines in job_blocks.items():
+                timeout_match = re.search(
+                    r"(?m)^    timeout-minutes:\s*(\d+)\s*$",
+                    "\n".join(job_lines),
+                )
+                self.assertIsNotNone(
+                    timeout_match,
+                    f"{wf.name} job {job_id}: missing explicit timeout-minutes",
+                )
+                assert timeout_match is not None
+                timeout_val = int(timeout_match.group(1))
+                self.assertTrue(
+                    1 <= timeout_val <= 60,
+                    f"{wf.name} job {job_id}: timeout-minutes {timeout_val} out of range 1..60",
+                )
             for idx, line in enumerate(lines):
                 if "aquasecurity/trivy-action@" in line:
                     block = [line]

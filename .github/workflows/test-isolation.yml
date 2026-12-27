@@ -24,6 +24,7 @@ jobs:
   changes:
     name: classify changed paths
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       runtime: ${{ steps.paths.outputs.runtime }}
     steps:
@@ -45,6 +46,7 @@ jobs:
     needs: changes
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Require a successful path decision
         env:
@@ -130,6 +132,7 @@ jobs:
     needs: [changes, build-image]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       DICOM_PORT: '12012'
       GENERATE_PIXEL_DATA: 'true'
@@ -230,6 +233,7 @@ jobs:
     needs: [changes, build-image]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       COMPOSE_FILE: 'docker-compose.yml:docker-compose.ci-image.yml'
     strategy:
@@ -291,6 +295,7 @@ jobs:
     needs: [changes, build-image]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       COMPOSE_FILE: 'docker-compose.yml:docker-compose.ci-image.yml'
     steps:
@@ -357,6 +362,7 @@ jobs:
     needs: [changes, build-image]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       COMPOSE_FILE: 'docker-compose.yml:docker-compose.ci-image.yml'
     steps:
@@ -407,6 +413,7 @@ jobs:
     needs: [changes, build-image]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       COMPOSE_FILE: 'docker-compose.yml:docker-compose.ci-image.yml'
     steps:
@@ -512,6 +519,7 @@ jobs:
     needs: [changes, build-image]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       COMPOSE_FILE: 'docker-compose.yml:docker-compose.ci-image.yml'
     steps:
@@ -558,6 +566,7 @@ jobs:
     needs: [changes, build-image]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       COMPOSE_FILE: 'docker-compose.yml:docker-compose.ci-image.yml'
     steps:
@@ -632,6 +641,7 @@ jobs:
     needs: [changes, build-image]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       COMPOSE_FILE: 'docker-compose.yml:docker-compose.ci-image.yml:docker-compose.restricted.yml'
     steps:
@@ -707,6 +717,7 @@ jobs:
     needs: [changes, build-image]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       DICOM_PORT: '12012'
       GENERATE_PIXEL_DATA: 'true'
@@ -842,6 +853,7 @@ jobs:
     needs: [changes, build-image]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       COMPOSE_FILE: 'docker-compose.yml:docker-compose.ci-image.yml'
     steps:
@@ -889,6 +901,7 @@ jobs:
     needs: [changes, build-image]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -950,7 +963,7 @@ jobs:
     needs: [changes]
     if: always()
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       COMPOSE_FILE: 'docker-compose.yml:docker-compose.ci-image.yml'
     steps:
