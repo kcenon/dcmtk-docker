@@ -10,8 +10,57 @@ permissions:
   contents: read
 
 jobs:
+  verify-tag:
+    name: Verify release tag metadata and main ancestry
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Validate release tag, VERSION, CHANGELOG, and main ancestry
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          file_ver=$(tr -d '[:space:]' < VERSION)
+          if ! [[ "${file_ver}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: VERSION is not valid SemVer: '${file_ver}'" >&2
+            exit 1
+          fi
+          if [ "${EVENT_NAME}" = "push" ]; then
+            if ! [[ "${REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "ERROR: tag '${REF_NAME}' is not valid vX.Y.Z SemVer" >&2
+              exit 1
+            fi
+            tag_ver="${REF_NAME#v}"
+            if [ "${tag_ver}" != "${file_ver}" ]; then
+              echo "ERROR: tag version '${tag_ver}' does not match VERSION '${file_ver}'" >&2
+              exit 1
+            fi
+            ver_re="${file_ver//./\\.}"
+            if ! grep -Eq "^## \[${ver_re}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
+              echo "ERROR: CHANGELOG.md lacks dated release section for ${file_ver}" >&2
+              exit 1
+            fi
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+            if ! git merge-base --is-ancestor "${TARGET_SHA}" refs/remotes/origin/main; then
+              echo "ERROR: tagged commit ${TARGET_SHA} is not an ancestor of origin/main" >&2
+              exit 1
+            fi
+            echo "OK: tag ${REF_NAME} matches VERSION ${file_ver}, CHANGELOG.md, and origin/main ancestry"
+          else
+            test -s CHANGELOG.md
+            echo "OK: manual dispatch dry-run validated VERSION=${file_ver}"
+          fi
+
   build-and-scan:
     name: Build, scan, and push (${{ matrix.arch }})
+    needs: verify-tag
     strategy:
       fail-fast: true
       matrix:
@@ -105,6 +154,7 @@ jobs:
           output: trivy-results-${{ matrix.arch }}.sarif
           ignore-unfixed: false
           severity: 'CRITICAL,HIGH'
+          limit-severities-for-sarif: true
           exit-code: '0'
       - name: Upload Trivy SARIF to GitHub Code Scanning
         if: always() && github.event_name == 'push' && steps.build.outcome == 'success'
@@ -145,7 +195,7 @@ jobs:
           push-to-registry: true
       - name: Attest SPDX SBOM (${{ matrix.arch }})
         if: github.event_name == 'push'
-        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ steps.push.outputs.image }}
           subject-digest: ${{ steps.push.outputs.digest }}

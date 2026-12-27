@@ -61,14 +61,19 @@ deployments without external network controls:
   GitHub Actions repository policy restricts external actions to an explicit
   allowlist (`allowed_actions: selected` — GitHub-owned, verified creators, and
   pinned allowlisted actions) with `sha_pinning_required: true`, `doc-audit.yml`
-  Python dependencies are hash-pinned (`--require-hashes`), `release-image.yml`
-  and `security-scan.yml` (on `main` pushes and weekly schedule) verify
-  container hygiene via `.github/actions/verify-image-hygiene`, capture
-  `dpkg-manifest-<arch>.txt` for build auditability, scan native `amd64` +
-  `arm64` images with Trivy, and upload SARIF findings to GitHub Code Scanning.
-  `test-isolation.yml` verifies runtime execution on both `amd64` and `arm64`,
-  and tagged releases publish signed build-provenance (verifiable on the
-  multi-arch index) and per-arch SPDX SBOM attestations (verifiable via
+  Python dependencies are hash-pinned (`--require-hashes`), `static-analysis.yml`
+  enforces `shellcheck` across both repo scripts and `.github/actions/*/action.yml`
+  composite actions, `release-image.yml` gates `v*` pushes via `verify-tag`
+  (`VERSION`/`CHANGELOG.md`/`origin/main` ancestry, paired with the immutable
+  `Protect release tags` ruleset) and `security-scan.yml` (on `main` pushes and
+  weekly schedule) verify container hygiene via
+  `.github/actions/verify-image-hygiene`, capture `dpkg-manifest-<arch>.txt` for
+  build auditability, scan native `amd64` + `arm64` images with Trivy, and upload
+  `CRITICAL,HIGH`-filtered SARIF findings (`limit-severities-for-sarif: true`) to
+  GitHub Code Scanning. `test-isolation.yml` verifies runtime execution and
+  fixable `CRITICAL,HIGH` CVE gates on both `amd64` and `arm64`, and tagged
+  releases publish signed build-provenance (verifiable on the multi-arch index)
+  and per-arch SPDX SBOM attestations via `actions/attest` (verifiable via
   `gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker@<arch-digest> --owner kcenon --predicate-type https://spdx.dev/Document`).
 
 ## Upstream Unfixed CVE Triage

@@ -80,6 +80,7 @@ jobs:
           output: trivy-results-${{ matrix.arch }}.sarif
           ignore-unfixed: false
           severity: 'CRITICAL,HIGH'
+          limit-severities-for-sarif: true
           exit-code: '0'
       - name: Upload Trivy SARIF to GitHub Code Scanning
         if: always() && steps.build.outcome == 'success'
