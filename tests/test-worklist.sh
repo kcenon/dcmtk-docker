@@ -93,6 +93,21 @@ run_mwl_test "nonexistent modality returns 0 worklist items" 0 \
     findscu -v -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
         -k "0010,0010" -k "0040,0100[0].0008,0060=ZZ" || true
 
+# Test 7: filter by ScheduledProcedureStepStartDate closed range (CT 20240115 + MR 20240220; excludes CR 20240310).
+run_mwl_test "filter by ScheduledProcedureStepStartDate closed range 20240101-20240228" 2 \
+    findscu -v -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
+        -k "0010,0010" -k "0040,0100[0].0040,0002=20240101-20240228" || true
+
+# Test 8a: filter by PatientName wildcard returns only DOE^JOHN.
+run_mwl_test "filter by PatientName wildcard DOE*" 1 \
+    findscu -v -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
+        -k "0010,0010=DOE*" -k "0040,0100[0].0008,0060" || true
+
+# Test 8b: filter by AccessionNumber returns only the CR scheduled step.
+run_mwl_test "filter by AccessionNumber ${MANIFEST_CR_ACCESSION}" 1 \
+    findscu -v -W -aet "${MY_AE}" -aec "${WLM_AE}" "${WLM_HOST}" "${WLM_PORT}" \
+        -k "0010,0010" -k "0008,0050=${MANIFEST_CR_ACCESSION}" -k "0040,0100[0].0008,0060" || true
+
 # ── Summary ───────────────────────────────────────────
 print_summary "MWL"
 [ "${TEST_FAILED}" -eq 0 ]

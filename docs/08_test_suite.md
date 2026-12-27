@@ -59,6 +59,7 @@ outgoing proposals and defaults to `uncompressed`.
 | `jpeg-lossless` | 1.2.840.10008.1.2.4.70 | `dcmcjpeg +e1` / `dcmdjpeg` | `+xs` / `-xs` |
 | `jpeg-ls-lossless` | 1.2.840.10008.1.2.4.80 | `dcmcjpls +el` / `dcmdjpls` | `+xt` / `-xt` |
 | `rle-lossless` | 1.2.840.10008.1.2.5 | `dcmcrle` / `dcmdrle` | `+xr` / `-xr` |
+| `deflated` | 1.2.840.10008.1.2.1.99 | `dcmconv +td` / `dcmconv +te` | `+xd` / `-xd` |
 
 Persist the setting in `.env`, then recreate the services:
 
@@ -70,7 +71,8 @@ docker compose up -d --build --wait
 ./pacs.sh test transfer-syntax
 ```
 
-The suite uses the corresponding codec (not `dcmconv`), requires PixelData,
+The suite uses the corresponding lossless codec (`dcmcjpeg`/`dcmcjpls`/`dcmcrle`,
+or `dcmconv +td`/`+te` for `deflated`), requires PixelData,
 checks the encoded TransferSyntaxUID, and proves the actual accepted C-STORE
 syntax using one combined presentation context. The stored object must have
 the selected syntax and its decoded SOP UID, selected metadata, and full
@@ -413,8 +415,11 @@ when run alone. Metadata-only fixtures are supported; enabling
 
 In addition, `tests/test-find.sh` covers both Patient Root (`-P`) and Study
 Root (`-S`) across `PATIENT`/`STUDY`/`SERIES`/`IMAGE` levels, `?` single-char
-wildcards, `AccessionNumber`, and open-ended date ranges (`20240201-`), while
-`tests/test-move.sh` covers `STUDY`/`SERIES`/`IMAGE` C-MOVE retrieval and
+wildcards, `AccessionNumber`, and open-ended date ranges (`20240201-`),
+`tests/test-worklist.sh` covers Modality Worklist (`wlmscpfs`) universal,
+`Modality`, `ScheduledStationAETitle`, SPS `ScheduledProcedureStepStartDate`
+closed range, `PatientName` wildcard, `AccessionNumber`, and zero-match queries,
+while `tests/test-move.sh` covers `STUDY`/`SERIES`/`IMAGE` C-MOVE retrieval and
 `MoveDestinationUnknown` rejection.
 
 ## Deep protocol and capability coverage
@@ -445,9 +450,12 @@ skipping cleartext-only `movescu` checks):
 - **List-of-UID, DA/TM ranges & `C-FIND-CANCEL`**: `\`-delimited multi-UID
   queries, `PatientBirthDate` / `StudyTime` closed range matching, and early
   query cancellation via `findscu --cancel 1` (`FE00`).
-- **Patient Root (`-P`) C-GET, negative rejections, duplicate overwrite & burst concurrency**:
+- **Patient Root (`-P`) C-GET, negative rejections, duplicate overwrite, burst concurrency & storage quota boundaries**:
   retrieves `PROTO_RGB` via Patient Root `-P` `C-GET`, rejects unsupported
   compressed transfer syntaxes, unrecognized SOP Class UIDs, and invalid
   `QueryRetrieveLevel=INVALID_LEVEL`, verifies duplicate `SOPInstanceUID` overwrite
-  semantics, and exercises a 12-association concurrent `C-ECHO` + `C-FIND` burst
-  within `MAX_ASSOCIATIONS=16`.
+  semantics, exercises a 12-association concurrent `C-ECHO` + `C-FIND` burst
+  within `MAX_ASSOCIATIONS=16`, and verifies `AETable` storage quota enforcement
+  (`MaxStudies=2` FIFO oldest-study eviction and `MaxBytesPerStudy=16kb`
+  `0xA700` `OutOfResources` refusal preserving existing studies) on an ephemeral
+  container-local `dcmqrscp`.
