@@ -20,6 +20,9 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build image for scan
@@ -28,6 +31,28 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: docker build -t "dcmtk-docker:scan-${ARCH}" .
+      - name: Verify container image hygiene
+        if: steps.build.outcome == 'success'
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          expected_machine="x86_64"
+          if [ "${ARCH}" = "arm64" ]; then
+            expected_machine="aarch64"
+          fi
+          docker run --rm --entrypoint sh "dcmtk-docker:scan-${ARCH}" -c '
+            set -eu
+            test "$(uname -m)" = "$1"
+            test "$(id -u)" = "10001"
+            test "$(id -g)" = "10001"
+            test "$(readlink -f /usr/bin/dcmqrscp)" = "/usr/local/bin/dcmqrscp"
+            test "$(stat -c "%u:%g" /etc/dcmtk)" = "0:0"
+            test "$(stat -c "%u:%g" /dicom)" = "10001:10001"
+            for f in ci_runtime_changes.py readme_lint.py test-load-verdict.sh test-negative-verdicts.sh test-storage-recovery.sh; do
+              test ! -e "/usr/local/bin/${f}"
+            done
+          ' sh "${expected_machine}"
       - name: Report all CRITICAL and HIGH CVEs (including unfixed)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -54,6 +79,23 @@ jobs:
           image-ref: dcmtk-docker:scan-${{ matrix.arch }}
           format: 'json'
           output: trivy-report-${{ matrix.arch }}.json
+      - name: Generate SARIF vulnerability report
+        if: always() && steps.build.outcome == 'success'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'image'
+          image-ref: dcmtk-docker:scan-${{ matrix.arch }}
+          format: 'sarif'
+          output: trivy-results-${{ matrix.arch }}.sarif
+          ignore-unfixed: false
+          severity: 'CRITICAL,HIGH'
+          exit-code: '0'
+      - name: Upload Trivy SARIF to GitHub Code Scanning
+        if: always() && steps.build.outcome == 'success'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          sarif_file: trivy-results-${{ matrix.arch }}.sarif
+          category: trivy-dcmtk-docker-${{ matrix.arch }}
       - name: Generate SPDX SBOM
         if: always() && steps.build.outcome == 'success'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -70,3 +112,4 @@ jobs:
           path: |
             sbom-${{ matrix.arch }}.spdx.json
             trivy-report-${{ matrix.arch }}.json
+            trivy-results-${{ matrix.arch }}.sarif

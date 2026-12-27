@@ -54,9 +54,30 @@ deployments without external network controls:
   cleanly to enforce both Calling AE whitelisting and mTLS. Outgoing C-MOVE
   sub-associations, `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9.
 - **Supply chain & vulnerability scanning**: base image pinned by SHA256 digest,
-  all GitHub Actions pinned by 40-character commit SHA, `release-image.yml` and
-  weekly `security-scan.yml` scan with Trivy, and tagged releases publish
-  signed build-provenance and SPDX SBOM attestations.
+  all GitHub Actions and `doc-audit.yml` Python dependencies pinned by
+  cryptographic hashes/40-character commit SHAs, `release-image.yml` and weekly
+  `security-scan.yml` scan native `amd64` + `arm64` images with Trivy,
+  `security-scan.yml` publishes SARIF findings to GitHub Code Scanning,
+  `test-isolation.yml` verifies runtime execution on both `amd64` and `arm64`,
+  and tagged releases publish signed build-provenance and SPDX SBOM attestations.
+
+## Upstream Unfixed CVE Triage
+
+- **Fixable CVE gate**: Any fixable `CRITICAL` or `HIGH` CVE fails PR CI,
+  release image pushes, and weekly scheduled Trivy scans
+  (`ignore-unfixed: true`, `exit-code: 1`).
+- **Unfixed upstream Debian `trixie` advisories**: Upstream advisories without a
+  published Debian fix yet (for example in `libxml2` or `libdcmtk19` tracked by
+  Debian Security Tracker) are still logged in full Trivy reports
+  (`ignore-unfixed: false`), uploaded to GitHub Code Scanning via SARIF
+  (`trivy-dcmtk-docker-amd64` / `trivy-dcmtk-docker-arm64`), and retained in
+  release evidence artifacts.
+- **Compensating controls**: Impact is bounded by the isolated test-harness
+  deployment model (`PACS_BIND_ADDR=127.0.0.1`, non-root `10001:10001`,
+  `cap_drop: [ALL]`, `read_only: true`, `noexec` `/tmp`, optional Calling-AE
+  whitelist and mTLS overlays). Because `Dockerfile` runs `apt-get upgrade` and
+  accepts `dcmtk=3.6.9-*` security revisions, rebuilding cleanly absorbs
+  upstream fixes once Debian releases patched packages.
 
 For production-adjacent hardening guidance, see
 [docs/10_security.md](docs/10_security.md) and

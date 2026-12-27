@@ -78,9 +78,14 @@ Container and CI security defaults applied in this repository:
   `EXTRA_PEERS_STRICT=true`.
 - **Supply chain & vulnerability scanning**: `Dockerfile` pins
   `debian:trixie-slim` by digest and applies apt upgrades; CI workflows pin
-  external Actions by 40-character commit SHA, run native `amd64` + `arm64`
-  Trivy `CRITICAL`/`HIGH` scans (visibility + fixable gates) with SPDX SBOMs,
-  and publish signed provenance/SBOM attestations on release tags.
+  external Actions by 40-character commit SHA (and hash-pin `doc-audit.yml`
+  Python dependencies), run native `amd64` + `arm64` Trivy `CRITICAL`/`HIGH`
+  scans (visibility + fixable gates) with SPDX SBOMs, upload weekly SARIF
+  results to GitHub Code Scanning via `security-scan.yml`, execute native
+  `arm64` runtime smoke tests alongside `amd64`, and publish signed
+  provenance/SBOM attestations on release tags. See
+  [SECURITY.md](../SECURITY.md#upstream-unfixed-cve-triage) for unfixed
+  upstream CVE triage policy.
 
 For any deployment beyond an isolated test network, also apply:
 
