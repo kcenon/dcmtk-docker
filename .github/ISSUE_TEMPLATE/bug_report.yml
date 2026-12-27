@@ -1,0 +1,36 @@
+name: Bug Report
+description: Report a defect in dcmtk-docker containers, CLI, fixtures, or CI suites
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Clear summary of the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Host OS, Docker Engine / Compose version, git ref/tag, and relevant .env settings.
+      placeholder: |
+        - OS: Ubuntu 24.04 / macOS
+        - Docker:
+        - Release/Tag: v0.5.0
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: Exact commands to reproduce the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Expected vs Actual Output
+      description: Include relevant container logs or command output.
+    validations:
+      required: true

@@ -1,7 +1,7 @@
 ---
 doc_id: "DCM-ARCH-002"
 doc_title: "아키텍처 문서 - dcmtk-docker"
-doc_version: "0.4.1"
+doc_version: "0.5.0"
 doc_date: "2026-12-27"
 doc_status: "Released"
 project: "dcmtk-docker"
@@ -10,9 +10,9 @@ category: "ARCH"
 
 # 아키텍처 문서 - dcmtk-docker
 
-> **SSOT**: 이 문서는 **dcmtk-docker 아키텍처** (`v0.4.1`)의 단일 진실 공급원(SSOT)입니다.
+> **SSOT**: 이 문서는 **dcmtk-docker 아키텍처** (`v0.5.0`)의 단일 진실 공급원(SSOT)입니다.
 
-> **버전:** 0.4.1
+> **버전:** 0.5.0
 > **최종 수정일:** 2026-12-27
 > **언어:** [English](ARCHITECTURE.md) | **한국어**
 
@@ -35,7 +35,7 @@ category: "ARCH"
 
 `dcmtk-docker`는 `debian:trixie-slim`과 DCMTK `3.6.9-*` 기반의 컨테이너화된 결정론적 DICOM 네트워크 통합 테스트 환경입니다. 단일 브리지 네트워크(`dicom-net`)에 5개 Docker Compose 서비스를 배치하여 DIMSE 검증(C-ECHO), 저장(C-STORE), 조회/전송(C-FIND, C-MOVE, C-GET), Modality Worklist(MWL), 무손실 압축 Transfer Syntax, 선택적 TLS 및 AE 화이트리스트 보안 프로필 테스트를 제공합니다.
 
-| 구성 요소 | 기준 사양 (`v0.4.1`) | 기준 파일 |
+| 구성 요소 | 기준 사양 (`v0.5.0`) | 기준 파일 |
 |-----------|----------------------|-----------|
 | 베이스 이미지 | `debian:trixie-slim` (다이제스트 고정) | [`Dockerfile`](../Dockerfile) |
 | DICOM 툴킷 | DCMTK `3.6.9-*` (`apt`, 보안 개정 허용) | [`Dockerfile`](../Dockerfile), [`09_configuration.md`](09_configuration.md) |
