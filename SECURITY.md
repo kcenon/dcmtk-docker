@@ -7,8 +7,8 @@ line on `main` and integrated through `develop`:
 
 | Version | Supported | Notes |
 |---------|-----------|-------|
-| `0.4.x` (latest on `main`) | Yes | Digest-pinned `debian:trixie-slim` with `dcmtk=3.6.9-*` security updates |
-| `< 0.4.0` | No | Upgrade to the latest tagged release |
+| `0.5.x` (latest on `main`) | Yes | Digest-pinned `debian:trixie-slim` with `dcmtk=3.6.9-*` security updates |
+| `< 0.5.0` | No | Upgrade to the latest tagged release |
 
 ## Reporting a Vulnerability
 
@@ -46,9 +46,12 @@ deployments without external network controls:
   remain unauthenticated to Calling AE Titles in every mode (DCMTK limitation).
 - **Mutual TLS overlay (`docker-compose.tls.yml`)**: enforces X.509 v3 mTLS
   (`+tls` / `+cf` / `-rc`) on `pacs-server`, `pacs-server-2`, and
-  `storescp-receiver`, keeping `ca-key.pem` and `server-key.pem` (`0600`)
-  isolated in `tls-certs` and mounting only `tls-client-certs` (`ca-cert.pem`
-  and `0640` client keypair) into `test-client`. Outgoing C-MOVE
+  `storescp-receiver`. `ca-key.pem` is generated ephemerally during signing and
+  deleted immediately (never persisted to any runtime volume),
+  `server-key.pem` (`0600`) stays isolated in `tls-certs`, and `test-client`
+  mounts only `tls-client-certs` (`ca-cert.pem` and `0640` client keypair).
+  `docker-compose.restricted.yml` and `docker-compose.tls.yml` can be stacked
+  cleanly to enforce both Calling AE whitelisting and mTLS. Outgoing C-MOVE
   sub-associations, `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9.
 - **Supply chain & vulnerability scanning**: base image pinned by SHA256 digest,
   all GitHub Actions pinned by 40-character commit SHA, `release-image.yml` and

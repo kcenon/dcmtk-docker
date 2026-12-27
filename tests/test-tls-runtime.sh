@@ -47,6 +47,10 @@ if nc -z 127.0.0.1 "$PORT"; then
 fi
 /usr/local/bin/gen-certs.sh "${WORK}/certs" > "${WORK}/certs.log" 2>&1
 CERT="${WORK}/certs"
+if [ -e "${CERT}/ca-key.pem" ]; then
+    print_fail "TLS runtime: ephemeral CA key persisted at ${CERT}/ca-key.pem"
+    exit 1
+fi
 mkdir "${WORK}/received"
 storescp -v +tls "${CERT}/server-key.pem" "${CERT}/server-cert.pem" \
     +cf "${CERT}/ca-cert.pem" -rc -aet TLS_RUNTIME_SCP \
@@ -120,4 +124,36 @@ timeout 10 echoscu -to 3 "${TLS_ARGS[@]}" 127.0.0.1 "$PORT" \
     > "${WORK}/after-plaintext.log" 2>&1
 TEST_TOTAL=$((TEST_TOTAL + 1)); TEST_PASSED=$((TEST_PASSED + 1))
 print_pass 'TLS runtime: plaintext and untrusted certs are refused and the TLS listener remains healthy'
+
+# Test 4: gen-certs.sh lifecycle: ephemeral CA key, split-dir isolation,
+# idempotency, legacy ca-key purge, and SAN-drift regeneration.
+lc_dir="${WORK}/cert-lifecycle"
+mkdir -p "${lc_dir}/srv" "${lc_dir}/cli"
+/usr/local/bin/gen-certs.sh "${lc_dir}/srv" "${lc_dir}/cli" >"${lc_dir}/run1.log" 2>&1
+test ! -e "${lc_dir}/srv/ca-key.pem"
+test ! -e "${lc_dir}/cli/ca-key.pem"
+test ! -e "${lc_dir}/cli/server-key.pem"
+test ! -e "${lc_dir}/cli/server-cert.pem"
+openssl verify -CAfile "${lc_dir}/srv/ca-cert.pem" -purpose sslserver "${lc_dir}/srv/server-cert.pem" >/dev/null
+openssl verify -CAfile "${lc_dir}/cli/ca-cert.pem" -purpose sslclient "${lc_dir}/cli/client-cert.pem" >/dev/null
+serial1=$(openssl x509 -in "${lc_dir}/srv/server-cert.pem" -noout -serial)
+
+/usr/local/bin/gen-certs.sh "${lc_dir}/srv" "${lc_dir}/cli" >"${lc_dir}/run2.log" 2>&1
+grep -q 'skipping\.' "${lc_dir}/run2.log"
+serial2=$(openssl x509 -in "${lc_dir}/srv/server-cert.pem" -noout -serial)
+[ "${serial1}" = "${serial2}" ]
+
+# Legacy ca-key.pem must force regeneration and remove the key.
+printf 'LEGACY_KEY\n' > "${lc_dir}/srv/ca-key.pem"
+/usr/local/bin/gen-certs.sh "${lc_dir}/srv" "${lc_dir}/cli" >"${lc_dir}/run3.log" 2>&1
+grep -q 'generating X.509 v3' "${lc_dir}/run3.log"
+test ! -e "${lc_dir}/srv/ca-key.pem"
+
+# Changing TLS_SERVER_SAN must regenerate certificates with updated SAN.
+TLS_SERVER_SAN="DNS:custom-pacs,DNS:localhost,IP:127.0.0.1" \
+    /usr/local/bin/gen-certs.sh "${lc_dir}/srv" "${lc_dir}/cli" >"${lc_dir}/run4.log" 2>&1
+openssl x509 -in "${lc_dir}/srv/server-cert.pem" -noout -ext subjectAltName | grep -q 'DNS:custom-pacs'
+test ! -e "${lc_dir}/srv/ca-key.pem"
+TEST_TOTAL=$((TEST_TOTAL + 1)); TEST_PASSED=$((TEST_PASSED + 1))
+print_pass 'TLS runtime: ephemeral CA key, split-dir isolation, and SAN-drift regeneration verified'
 print_summary 'TLS Runtime'
