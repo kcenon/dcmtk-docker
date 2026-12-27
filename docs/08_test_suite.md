@@ -348,11 +348,14 @@ Additional CI guardrails:
 - `scripts/test-negative-verdicts.sh` injects negative mutations on a live
   stack to verify restricted-mode rejection fails against permissive `ANY`
   templates, unused-port checks fail against open ports, unknown Called AE
-  rejections fail zero-match C-FIND/MWL/C-MOVE verdicts, and `test-all.sh`
-  rejects empty `0/0/0` suites while reporting skip-only suites as `[SKIP]`.
-- `restricted-mode` runs both negative AE rejections (`tests/test-restricted-mode.sh`)
-  and positive whitelisted workflows (`test-store`, `test-find`, `test-move`,
-  `test-get`) under `docker-compose.restricted.yml`.
+  rejections fail zero-match C-FIND/MWL/C-MOVE verdicts, `test-all.sh`
+  rejects empty `0/0/0` suites while reporting skip-only suites as `[SKIP]`,
+  and `scripts/wait-for-pacs.sh` fails closed when `TLS_ENABLED=true` with
+  missing client certificates (never downgrading to cleartext).
+- `restricted-mode` runs both negative AE rejections (`tests/test-restricted-mode.sh`),
+  `wait-for-pacs.sh` Calling-AE (`-aet`) verification, and positive whitelisted
+  workflows (`test-store`, `test-find`, `test-move`, `test-get`) under
+  `docker-compose.restricted.yml`.
 
 ## Independent TLS runtime check
 

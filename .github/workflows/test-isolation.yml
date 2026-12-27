@@ -13,6 +13,10 @@ on:
     branches: [develop, main]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -663,6 +667,9 @@ jobs:
       - name: Run test-restricted-mode.sh against the restricted overlay
         if: needs.changes.outputs.runtime == 'true'
         run: docker compose exec -T test-client /tests/test-restricted-mode.sh
+      - name: Verify wait-for-pacs.sh succeeds under restricted Calling AE whitelist
+        if: needs.changes.outputs.runtime == 'true'
+        run: docker compose exec -T test-client /usr/local/bin/wait-for-pacs.sh pacs-server "${DICOM_PORT:-11112}" DCMTK_PACS 5 1
       - name: Verify EXTRA_PEERS does not widen restricted inbound whitelist
         if: needs.changes.outputs.runtime == 'true'
         run: |
