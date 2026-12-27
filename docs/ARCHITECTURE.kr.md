@@ -92,7 +92,7 @@ category: "ARCH"
 | `pacs-server-2` | `DCMTK_PAC2` | `11113` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `pacs2-data:/dicom/db` | `echoscu` (제한 모드 시 `nc -z`) |
 | `storescp-receiver` | `STORE_SCP` | `11114` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `received-data:/dicom/received` | `echoscu -aet HEALTHCHECK` |
 | `mwl-server` | `DCMTK_WLM` | `11115` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `worklist-data:/dicom/worklist` | `echoscu -aet HEALTHCHECK` |
-| `test-client` | `TEST_SCU` | *(없음)* | *(없음)* | `root` (`./data` 쓰기용) | `received-data`, `pacs-data:ro`, `pacs2-data:ro` | `test -f /tmp/dcmtk-test-client.ready` |
+| `test-client` | `TEST_SCU` | *(없음)* | *(없음)* | `${HOST_UID:-10001}` (`10001` 그룹) | `received-data`, `pacs-data:ro`, `pacs2-data:ro` | `test -f /tmp/dcmtk-test-client.ready` |
 
 ### 스토리지 및 바인드 마운트
 
@@ -116,7 +116,7 @@ category: "ARCH"
 - **C-ECHO / C-STORE / C-FIND / C-MOVE / C-GET**: `dcmqrscp`에서 제공하며 `tests/test-{echo,store,find,move,get}.sh`가 검증합니다. `dcmqrscp`는 `STUDY` 레벨 C-FIND의 `ModalitiesInStudy` 필터를 무시하므로 모달리티 필터링에는 `SERIES` 레벨의 `Modality` 키를 사용해야 합니다.
 - **Modality Worklist (`wlmscpfs`)**: `scripts/fixture-manifest.sh`와 동일한 환자 식별자를 공유하는 `.wl` 항목을 `WLM_AE_TITLE`(`DCMTK_WLM`) 경로에서 제공하며 `findscu -W`로 조회합니다.
 - **무손실 압축 Transfer Syntax**: `DICOM_TRANSFER_SYNTAX`(`uncompressed` 기본값, `jpeg-lossless`, `jpeg-ls-lossless`, `rle-lossless`)로 수신 허용 구문을 설정하고, `DICOM_MOVE_TRANSFER_SYNTAX`로 송신 C-MOVE 제안을 제어합니다. DCMTK 3.6.9의 `dcmqrscp`는 PixelData 트랜스코딩을 지원하지 않으므로 압축 C-MOVE 시에는 저장 인코딩과 송신 설정을 일치시켜야 합니다. JPEG 2000 코덱은 포함되지 않습니다.
-- **동적 C-MOVE 피어 등록**: `EXTRA_PEERS="name=AE:host:port ..."` 또는 `./pacs.sh add-peer`를 사용하면 [`scripts/inject-extra-peers.sh`](../scripts/inject-extra-peers.sh)가 `/tmp/dcmqrscp.cfg`의 `all_peers` 앞에 항목을 삽입하여 기본 모드(`ANY`)와 제한 모드(`all_peers`) 모두에서 사용할 수 있습니다.
+- **동적 C-MOVE 피어 등록**: `EXTRA_PEERS="name=AE:host:port ..."` 또는 `./pacs.sh add-peer`를 사용하면 [`scripts/inject-extra-peers.sh`](../scripts/inject-extra-peers.sh)가 `/tmp/dcmqrscp.cfg`의 `all_peers` 앞에 항목을 삽입하며 기본값(`EXTRA_PEERS_ALLOW_INBOUND=false`, 컨테이너 내 `EXTRA_PEERS_STRICT=true`)에서는 송신 C-MOVE 목적지로만 동작합니다.
 
 ---
 
@@ -124,13 +124,13 @@ category: "ARCH"
 
 ### 컨테이너 보안 강화
 
-네트워크에 노출되는 4개 SCP 서비스 모두 Linux capability를 전부 제거(`cap_drop: [ALL]`)하고 권한 상승을 차단(`no-new-privileges:true`)하며 `/tmp` `tmpfs`와 함께 `read_only: true` 루트 파일시스템으로 실행되고, 비루트 `10001:10001`(`pacs`)로 비특권 포트(`11112 > 1024`)를 수신합니다. 모든 서비스는 `DICOM_MEM_LIMIT`(`512m`)와 `DICOM_CPUS`(`1.0`)로 자원을 제한합니다. 호스트 포트를 열지 않는 `test-client`만 `./data` 쓰기 호환성을 위해 최소 capability(`DAC_OVERRIDE`, `CHOWN`, `FOWNER`)를 유지하고 `HOST_UID`/`HOST_GID` 소유권을 복원합니다.
+5개 서비스 모두 Linux capability를 전부 제거(`cap_drop: [ALL]`)하고 권한 상승을 차단(`no-new-privileges:true`)하며 `/tmp` `tmpfs`와 함께 `read_only: true` 루트 파일시스템으로 실행되고 `DICOM_MEM_LIMIT`(`512m`)·`DICOM_CPUS`(`1.0`) 자원 제한을 적용합니다. 4개 SCP는 비루트 `10001:10001`(`pacs`)로 비특권 포트(`11112 > 1024`)를 수신하며, `test-client`도 `${HOST_UID:-10001}:${HOST_GID:-10001}` + 보조 그룹 `10001`로 비루트 실행되어 루트 권한이나 capability 없이 `./data` 및 그룹 쓰기 가능한 `/dicom/received`를 다룹니다.
 
 ### 선택적 Compose 오버레이
 
 | 오버레이 | 목적 | 동작 및 제약 |
 |----------|------|--------------|
-| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | 수신 DICOM mTLS 인증 | `scripts/gen-certs.sh`로 X.509 v3 테스트 CA/서버/클라이언트 인증서(SAN/KU/EKU)를 생성하며, CA/서버 키는 `tls-certs`에 격리하고 `test-client`에는 `tls-client-certs`(`ca-cert.pem` 및 클라이언트 키쌍)만 마운트합니다. 기본 `pacs-server`만 `+tls` / `+cf` / `-rc`로 기동합니다(`--enable-tls` 또는 `--require-peer-cert` 미지원 시 즉시 실패). 송신 C-MOVE 서브오퍼레이션, `movescu`, `wlmscpfs`는 DCMTK 3.6.9에서 평문으로 유지됩니다. |
+| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | 수신 DICOM mTLS 인증 | `scripts/gen-certs.sh`로 `flock` 보호 하에 X.509 v3 테스트 CA/서버/클라이언트 인증서(SAN/KU/EKU)를 생성하며, `0600` CA/서버 키는 `tls-certs`에 격리하고 `test-client`에는 `tls-client-certs`(`ca-cert.pem` 및 `0640` 클라이언트 키쌍)만 마운트합니다. `pacs-server`, `pacs-server-2`, `storescp-receiver`가 `+tls` / `+cf` / `-rc`로 기동합니다(`--enable-tls` 또는 `--require-peer-cert` 미지원 시 즉시 실패). 송신 C-MOVE 서브오퍼레이션, `movescu`, `wlmscpfs`는 DCMTK 3.6.9에서 평문으로 유지됩니다. |
 | [`docker-compose.restricted.yml`](../docker-compose.restricted.yml) | Calling AE 화이트리스트 적용 | 양쪽 PACS를 `*-restricted.cfg.template`(`Peers = all_peers`)로 전환하고 Docker DNS 역조회(PTR) 일치를 위해 `container_name`을 고정하며 PACS 헬스체크를 `nc -z`로 변경합니다. `storescp-receiver`와 `mwl-server`는 모든 모드에서 열려 있습니다. |
 
 기존 컨테이너가 실행 중일 때 [`pacs.sh`](../pacs.sh)는 `com.docker.compose.project.config_files` 레이블(`resolve_stack_compose_files`)을 읽어 `up`, `reset`, `add-peer`는 `strict` 모드로, `down`과 `clean`은 `soft` 모드로 활성화된 오버레이를 유지해 종료 시 교착 상태 없이 동작합니다.

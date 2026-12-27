@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Host runner for an isolated Compose project with fresh fixture catalogs.
+export HOST_UID="${HOST_UID:-$(id -u)}"
+export HOST_GID="${HOST_GID:-$(id -g)}"
 LOG=$(mktemp -t storage-recovery-XXXXXX)
 docker compose exec -T test-client bash /tests/test-concurrent-store.sh | tee "${LOG}"
 WORK=$(sed -n 's/^Concurrent storage workspace: //p' "${LOG}")

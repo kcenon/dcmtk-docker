@@ -74,7 +74,8 @@ RUN ln -sf /usr/local/bin/dcmqrscp /usr/bin/dcmqrscp \
     && chmod 0755 /etc/dcmtk \
     && chmod 0644 /etc/dcmtk/* \
     && chown -R root:root /etc/dcmtk \
-    && chown -R pacs:pacs /dicom
+    && chown -R pacs:pacs /dicom \
+    && chmod 2775 /dicom/received
 
 # Default DICOM port metadata; Compose publishes the configured DICOM_PORT.
 EXPOSE 11112

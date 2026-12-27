@@ -118,7 +118,9 @@ start_pacs_server() {
     # editing the template or rebuilding. See scripts/inject-extra-peers.sh.
     if [ -n "${EXTRA_PEERS:-}" ] && [ -x /usr/local/bin/inject-extra-peers.sh ]; then
         log_info "Injecting ad-hoc C-MOVE peers: ${EXTRA_PEERS}"
-        /usr/local/bin/inject-extra-peers.sh /tmp/dcmqrscp.cfg
+        EXTRA_PEERS_ALLOW_INBOUND="${EXTRA_PEERS_ALLOW_INBOUND:-false}" \
+        EXTRA_PEERS_STRICT="${EXTRA_PEERS_STRICT:-true}" \
+            /usr/local/bin/inject-extra-peers.sh /tmp/dcmqrscp.cfg
     fi
 
     # Security check: warn if rendered config uses 'ANY' Peers
@@ -207,7 +209,36 @@ start_storescp() {
     configure_transfer_syntax
     log_info "Starting Store SCP: AE_TITLE=${AE_TITLE}, PORT=${DICOM_PORT}"
 
+    umask 0002
     mkdir -p "${STORAGE_DIR}"
+    chmod 2775 "${STORAGE_DIR}" 2>/dev/null || true
+
+    if [ "${TLS_ENABLED:-false}" = "true" ]; then
+        local scp_help
+        scp_help=$(storescp --help 2>&1 || true)
+        if [[ "$scp_help" == *--enable-tls* ]] && [[ "$scp_help" == *--require-peer-cert* ]]; then
+            local cert_dir="${TLS_CERT_DIR:-/dicom/certs}"
+            local client_cert_dir="${TLS_CLIENT_CERT_DIR:-${cert_dir}}"
+            if [ -x /usr/local/bin/gen-certs.sh ]; then
+                /usr/local/bin/gen-certs.sh "${cert_dir}" "${client_cert_dir}"
+            fi
+            log_info "Starting storescp with mTLS (-rc) on port ${DICOM_PORT}..."
+            exec storescp --log-level "${DCMTK_LOG_LEVEL}" \
+                "${INCOMING_TS[@]}" \
+                +tls "${cert_dir}/server-key.pem" "${cert_dir}/server-cert.pem" \
+                +cf "${cert_dir}/ca-cert.pem" -rc \
+                --output-directory "${STORAGE_DIR}" \
+                --aetitle "${AE_TITLE}" \
+                --sort-on-study-uid prefix \
+                --filename-extension .dcm \
+                "${DICOM_PORT}"
+        else
+            log_error "TLS_ENABLED=true, but this storescp lacks required TLS options (--enable-tls / --require-peer-cert)."
+            log_error "Use DCMTK 3.6.9 or later built with OpenSSL, or unset TLS_ENABLED for cleartext."
+            log_error "Refusing to start: a receiver asked to serve TLS must not silently fall back to plaintext."
+            exit 1
+        fi
+    fi
 
     log_info "Starting storescp on port ${DICOM_PORT}..."
     exec storescp --log-level "${DCMTK_LOG_LEVEL}" \
@@ -224,6 +255,11 @@ start_test_client() {
     # A restarted container must not reuse readiness from its previous run.
     rm -f /tmp/dcmtk-test-client.ready
     log_info "Starting test client: AE_TITLE=${AE_TITLE}"
+
+    if [ "${GENERATE_TEST_DATA}" = "true" ] && [ ! -w "${TEST_DATA_DIR}" ]; then
+        log_error "${TEST_DATA_DIR} is not writable by uid $(id -u). On Linux, start via './pacs.sh up' or set HOST_UID=\$(id -u) HOST_GID=\$(id -g)."
+        exit 1
+    fi
 
     # Generate test data if enabled
     maybe_generate_test_data

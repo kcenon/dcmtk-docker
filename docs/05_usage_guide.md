@@ -597,20 +597,22 @@ docker compose run --rm -e ROLE=custom test-client \
 ### TLS-Secured DICOM (DICOM TLS)
 
 The image uses Debian trixie's DCMTK 3.6.9 with OpenSSL. The TLS overlay
-switches the primary PACS to authenticated `dcmqrscp +tls`; the other four
-services remain cleartext. Incoming storage, query, and C-GET associations
-support TLS. In 3.6.9, outgoing C-MOVE sub-associations remain cleartext and
-`movescu` has no TLS options. `wlmscpfs` also has no TLS options.
+switches all three TLS-capable SCPs (`pacs-server`, `pacs-server-2`, and
+`storescp-receiver`) to authenticated `+tls` (`-rc`), leaving only `mwl-server`
+(`wlmscpfs`) cleartext because `wlmscpfs` has no TLS support. Incoming storage,
+query, and C-GET associations support TLS. In 3.6.9, outgoing C-MOVE
+sub-associations remain cleartext and `movescu` has no TLS options.
 
-`scripts/gen-certs.sh` generates X.509 v3 test CA, server, and client
-certificates (with SAN, BasicConstraints, and Server/Client EKU). The CA and
-server private keys stay inside the server-only `tls-certs` volume while
-`test-client` mounts only `tls-client-certs` (`ca-cert.pem` and the client
-keypair). These are test credentials, not production certificates.
-`tests/test-tls.sh` checks key isolation, X.509 v3 SAN/EKU, authenticated mTLS
-(`+tls -rc`) C-ECHO/C-STORE/C-FIND/C-GET with PixelData manifest integrity,
-plaintext refusal, and untrusted client certificate refusal. It skips only when
-TLS is disabled; missing TLS tools or certificates under the overlay fail the
+`scripts/gen-certs.sh` (synchronized via `flock`) generates X.509 v3 test CA,
+server, and client certificates (with SAN, BasicConstraints, and Server/Client
+EKU). The `0600` CA and server private keys stay inside the server-only
+`tls-certs` volume while `test-client` mounts only `tls-client-certs`
+(`ca-cert.pem` and the `0640` client keypair). These are test credentials, not
+production certificates. `tests/test-tls.sh` checks key isolation, X.509 v3
+SAN/EKU, authenticated mTLS (`+tls -rc`) C-ECHO/C-STORE/C-FIND/C-GET on
+`pacs-server`, mTLS + plaintext/rogue-CA rejection on `pacs-server-2` and
+`storescp-receiver`, and PixelData manifest integrity. It skips only when TLS
+is disabled; missing TLS tools or certificates under the overlay fail the
 test.
 
 ```bash

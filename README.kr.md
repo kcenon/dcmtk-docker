@@ -83,12 +83,12 @@ DCMTK `dcmqrscp` 기반의 클래식 DIMSE 테스트 PACS이며, 기본적으로
 | C-GET (직접 수신) | ✅ | `getscu`로 CT/MR/CR 스터디 수신 후 건수, UID, 메타데이터, PixelData 비교 |
 | 비압축 Transfer Syntax | ✅ | Implicit VR LE, Explicit VR LE, Explicit VR BE |
 | AE Title 접근 제어 | ✅ | 선택적 제한(화이트리스트) 프로필 제공 |
-| 비루트 / 읽기 전용 SCP | ✅ | 4개 SCP 모두 비특권 `pacs`(`10001`) 사용자 및 `read_only: true`(`/tmp` tmpfs)로 실행 (`test-client`만 `./data` 호스트 UID/GID 유지) |
+| 비루트 / 읽기 전용 컨테이너 | ✅ | 5개 서비스 모두 비루트 사용자, `cap_drop: [ALL]`, `read_only: true`(`/tmp` tmpfs)로 실행 (`test-client`는 `HOST_UID`/`HOST_GID`로 `./data` 호스트 UID/GID 사용) |
 | 무손실 압축 Transfer Syntax | ✅ | `DICOM_TRANSFER_SYNTAX`로 JPEG Lossless, JPEG-LS Lossless, RLE 지원 (JPEG 2000 코덱 없음) |
 | DICOMweb (WADO-RS / QIDO-RS / STOW-RS) | ❌ | DCMTK 미지원 기능 |
 | Modality Worklist (MWL) | ✅ | `wlmscpfs`(`mwl-server`)로 제공 (`findscu -W`로 조회) |
 | MPPS / Storage Commitment | ❌ | DCMTK에 해당 SCP 없음 — Orthanc / dcm4chee 사용 |
-| TLS 보안 전송 | ✅ | X.509 v3 SAN/EKU, 키 격리, `-rc` 상호 TLS 및 C-ECHO/STORE/FIND/GET·평문/미인증 CA 차단 CI 검증 (송신 C-MOVE, `movescu`, `wlmscpfs`는 평문) |
+| TLS 보안 전송 | ✅ | `pacs-server`, `pacs-server-2`, `storescp-receiver`에서 X.509 v3 SAN/EKU, 키 격리, `-rc` 상호 TLS 및 평문/미인증 CA 차단을 CI 검증 (송신 C-MOVE, `movescu`, `wlmscpfs`는 평문) |
 
 DICOMweb, MPPS, Storage Commitment 워크플로는 [Orthanc](https://www.orthanc-server.com/) 또는
 [dcm4chee-arc-light](https://github.com/dcm4che/dcm4chee-arc-light)를 사용하세요.
