@@ -895,7 +895,7 @@ container memory usage with `docker stats`.
 
 > **Supply-chain note:** Replace `@v4` tags on `actions/checkout` and
 > `actions/upload-artifact` with full 40-character commit SHAs in production CI
-> workflows (and pin `ref:` to a tagged `dcmtk-docker` release such as `v0.8.0`).
+> workflows (and pin `ref:` to a tagged `dcmtk-docker` release such as `v0.8.1`).
 
 ```yaml
 name: PACS Integration Tests
@@ -909,6 +909,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: kcenon/dcmtk-docker
+          ref: v0.8.1
           path: dcmtk-docker
 
       - name: Start PACS environment
@@ -1138,6 +1139,8 @@ docker compose exec storescp-receiver ls -la /dicom/received/
 ```
 
 ### Scenario 4: Test External Application Integration
+
+For full external SUT topologies (host vs. `dicom-net`, Linux `host-gateway` C-MOVE callbacks, mTLS client certificate export, restricted-mode PTR setup, and CI pipelines), see [13_pacs_integration_testing.md](13_pacs_integration_testing.md) ([한국어](13_pacs_integration_testing.kr.md)).
 
 ```bash
 # From the host machine (requires DCMTK installed locally)

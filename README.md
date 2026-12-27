@@ -1,6 +1,6 @@
 # DCMTK PACS Test Environment
 
-**Status: active** | **Latest release:** [v0.8.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.8.0) ([changelog](CHANGELOG.md))
+**Status: active** | **Latest release:** [v0.8.1](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.8.1) ([changelog](CHANGELOG.md))
 
 **Language:** **English** | [한국어](README.kr.md)
 
@@ -155,6 +155,7 @@ hardening, the bind address, and the restricted profile.
 | [Documentation index](docs/README.md) | SSOT registry of all active documents (`DCM-*`) |
 | [Architecture](docs/ARCHITECTURE.md) | Multi-role image, 5-service topology, DIMSE flows, overlays ([한국어](docs/ARCHITECTURE.kr.md)) |
 | [Usage guide](docs/05_usage_guide.md) | Setup, CLI reference, operation examples, and troubleshooting ([한국어](docs/05_usage_guide.kr.md)) |
+| [PACS integration testing](docs/13_pacs_integration_testing.md) | External SUT topologies, C-MOVE callbacks, mTLS/restricted client setup, and CI patterns ([한국어](docs/13_pacs_integration_testing.kr.md)) |
 | [DICOM operations](docs/07_dicom_operations.md) | Start and stop; C-ECHO, C-STORE, C-FIND, and C-MOVE examples; external applications |
 | [Test suite and test data](docs/08_test_suite.md) | Suites, transfer syntaxes, load smoke, fixtures, synthetic PixelData |
 | [Configuration](docs/09_configuration.md) | Environment variables and defaults; `dcmqrscp` templates |

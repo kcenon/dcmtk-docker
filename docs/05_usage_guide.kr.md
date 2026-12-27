@@ -544,7 +544,7 @@ bash scripts/test-storage-recovery.sh
 
 ### 7.5 CI/CD 파이프라인 연동
 
-> **공급망 권장사항:** 외부 워크플로에 도입할 때는 `actions/checkout`과 `actions/upload-artifact`를 태그 대신 전체 40자 커밋 SHA로 고정하고, `dcmtk-docker` `ref:` 역시 태그된 릴리스(예: `v0.8.0`)로 핀닝하세요.
+> **공급망 권장사항:** 외부 워크플로에 도입할 때는 `actions/checkout`과 `actions/upload-artifact`를 태그 대신 전체 40자 커밋 SHA로 고정하고, `dcmtk-docker` `ref:` 역시 태그된 릴리스(예: `v0.8.1`)로 핀닝하세요.
 
 ```yaml
 name: PACS Integration Tests
@@ -558,7 +558,7 @@ jobs:
       - uses: actions/checkout@<40-char-commit-sha>
         with:
           repository: kcenon/dcmtk-docker
-          ref: v0.8.0
+          ref: v0.8.1
           path: dcmtk-docker
 
       - name: Start PACS environment
@@ -621,4 +621,4 @@ docker compose exec pacs-server cat /tmp/dcmqrscp.cfg
 ./pacs.sh test protocol-coverage  # 복합 IOD·UTF-8·PDU·C-FIND-CANCEL·저장소 쿼터 경계
 ```
 
-세부 테스트 구조와 검증 기준은 [08_test_suite.md](08_test_suite.md), `index.dat` 복구 메커니즘은 [06_dcmqridx_behavior.md](06_dcmqridx_behavior.md), 아키텍처 상세는 [ARCHITECTURE.kr.md](ARCHITECTURE.kr.md)를 참조하세요.
+세부 테스트 구조와 검증 기준은 [08_test_suite.md](08_test_suite.md), 외부 시스템(뷰어·모달리티·게이트웨이·자체 PACS)과의 엔드투엔드 연동 테스트 절차는 [13_pacs_integration_testing.kr.md](13_pacs_integration_testing.kr.md) ([English](13_pacs_integration_testing.md)), `index.dat` 복구 메커니즘은 [06_dcmqridx_behavior.md](06_dcmqridx_behavior.md), 아키텍처 상세는 [ARCHITECTURE.kr.md](ARCHITECTURE.kr.md)를 참조하세요.

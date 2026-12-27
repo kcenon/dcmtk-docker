@@ -124,6 +124,19 @@ class GovernanceDocsTests(unittest.TestCase):
             svg_text = (REPO_ROOT / svg_rel).read_text(encoding="utf-8")
             self.assertIn(expected, svg_text, f"{svg_rel} missing {expected}")
 
+        for usage_rel in (
+            "docs/05_usage_guide.md",
+            "docs/05_usage_guide.kr.md",
+            "docs/13_pacs_integration_testing.md",
+            "docs/13_pacs_integration_testing.kr.md",
+        ):
+            usage_text = (REPO_ROOT / usage_rel).read_text(encoding="utf-8")
+            self.assertIn(
+                f"ref: {tag}",
+                usage_text,
+                f"{usage_rel} missing CI example pin ref: {tag}",
+            )
+
     def test_docs_registry_and_frontmatter(self) -> None:
         index_path = REPO_ROOT / "docs/README.md"
         index_text = index_path.read_text(encoding="utf-8")
@@ -164,7 +177,7 @@ class GovernanceDocsTests(unittest.TestCase):
             section_match.group(1),
             flags=re.MULTILINE,
         )
-        self.assertEqual(len(rows), 13, f"Expected 13 registered docs, found {len(rows)}")
+        self.assertEqual(len(rows), 15, f"Expected 15 registered docs, found {len(rows)}")
         self.assertIn(f"Total documents: **{len(rows)}**", index_text)
 
         for expected_id, rel_doc in rows:
@@ -303,6 +316,11 @@ class GovernanceDocsTests(unittest.TestCase):
         kr_usage = (REPO_ROOT / "docs/05_usage_guide.kr.md").read_text(encoding="utf-8")
         self.assertIn("05_usage_guide.kr.md", en_usage)
         self.assertIn("05_usage_guide.md", kr_usage)
+
+        en_integ = (REPO_ROOT / "docs/13_pacs_integration_testing.md").read_text(encoding="utf-8")
+        kr_integ = (REPO_ROOT / "docs/13_pacs_integration_testing.kr.md").read_text(encoding="utf-8")
+        self.assertIn("13_pacs_integration_testing.kr.md", en_integ)
+        self.assertIn("13_pacs_integration_testing.md", kr_integ)
 
         bare_testdata_hits: list[str] = []
         for md_path in sorted((REPO_ROOT / "docs").rglob("*.md")):

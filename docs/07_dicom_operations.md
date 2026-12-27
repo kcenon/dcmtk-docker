@@ -210,6 +210,8 @@ Or register an ad-hoc C-MOVE destination at runtime without editing templates:
 ./pacs.sh add-peer my_viewer VIEWER_AE host.docker.internal 4242
 ```
 
+For complete external System Under Test (SUT) playbooks — including Linux `host-gateway` C-MOVE callbacks, attaching containerized SUTs to `dicom-net`, exporting mTLS client certs, restricted-mode PTR testing, and driving `dcmtk-docker` suites against foreign PACS servers — see [13_pacs_integration_testing.md](13_pacs_integration_testing.md) ([한국어](13_pacs_integration_testing.kr.md)).
+
 ## Protocol Capability Matrix and Boundaries
 
 Verified DICOM capabilities across `dcmqrscp`, `storescp`, `wlmscpfs`, and SCU clients (`tests/test-find.sh`, `tests/test-move.sh`, `tests/test-get.sh`, `tests/test-protocol-coverage.sh`, `tests/test-transfer-syntax.sh`, `tests/test-tls.sh`):
