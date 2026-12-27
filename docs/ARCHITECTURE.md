@@ -1,7 +1,7 @@
 ---
 doc_id: "DCM-ARCH-001"
 doc_title: "Architecture Documentation - dcmtk-docker"
-doc_version: "0.5.0"
+doc_version: "0.6.0"
 doc_date: "2026-12-27"
 doc_status: "Released"
 project: "dcmtk-docker"
@@ -10,9 +10,9 @@ category: "ARCH"
 
 # Architecture Documentation - dcmtk-docker
 
-> **SSOT**: This document is the single source of truth for **Architecture Documentation - dcmtk-docker** (`v0.5.0`).
+> **SSOT**: This document is the single source of truth for **Architecture Documentation - dcmtk-docker** (`v0.6.0`).
 
-> **Version:** 0.5.0
+> **Version:** 0.6.0
 > **Last Updated:** 2026-12-27
 > **Language:** **English** | [한국어](ARCHITECTURE.kr.md)
 
@@ -35,12 +35,12 @@ category: "ARCH"
 
 `dcmtk-docker` provides a containerized, deterministic DICOM network test environment built on `debian:trixie-slim` and DCMTK `3.6.9-*`. It runs five Docker Compose services connected on an isolated bridge network (`dicom-net`) to support DIMSE verification, storage, query/retrieve (C-MOVE and C-GET), Modality Worklist (MWL), lossless compressed transfer syntaxes, and opt-in TLS and AE-whitelist security profiles.
 
-| Component | Baseline (`v0.5.0`) | Source of Truth |
+| Component | Baseline (`v0.6.0`) | Source of Truth |
 |-----------|---------------------|-----------------|
 | Base Image | `debian:trixie-slim` (digest pinned) | [`Dockerfile`](../Dockerfile) |
 | DICOM Toolkit | DCMTK `3.6.9-*` (`apt`, security revisions accepted) | [`Dockerfile`](../Dockerfile), [`09_configuration.md`](09_configuration.md) |
 | PACS Patch | C++17 `atomic-store-filenames.patch` on `dcmqrscp` | [`patches/build-pacs.sh`](../patches/build-pacs.sh) |
-| Runtime User | Non-root `pacs:pacs` (uid/gid `10001`) for all 4 SCPs | [`Dockerfile`](../Dockerfile) |
+| Runtime Users | Non-root `pacs:pacs` (`10001:10001`) for SCPs; `${HOST_UID:-10001}` (group `10001`) for `test-client` | [`Dockerfile`](../Dockerfile), [`docker-compose.yml`](../docker-compose.yml) |
 | Services | 5 services (`pacs-server`, `pacs-server-2`, `storescp-receiver`, `mwl-server`, `test-client`) | [`docker-compose.yml`](../docker-compose.yml) |
 | Network & Volumes | 1 bridge (`dicom-net`), 4 named volumes (`pacs-data`, `pacs2-data`, `received-data`, `worklist-data`) | [`docker-compose.yml`](../docker-compose.yml) |
 | Overlays | `docker-compose.tls.yml`, `docker-compose.restricted.yml` | [`10_security.md`](10_security.md) |
@@ -145,7 +145,7 @@ While containers exist, [`pacs.sh`](../pacs.sh) inspects `com.docker.compose.pro
   - [`host-tests.yml`](../.github/workflows/host-tests.yml): Runs Python unit tests in `scripts/tests/` (`test_ci_runtime_changes.py`, `test_pacs_cli.py`, `test_pacs_compose_files.py`, `test_readme_lint.py`, `test_wait_for_pacs.py`).
   - [`static-analysis.yml`](../.github/workflows/static-analysis.yml): Runs `shellcheck`, `hadolint`, and SHA256-verified `actionlint`.
   - [`doc-audit.yml`](../.github/workflows/doc-audit.yml): Validates `README.md` and `README.kr.md` against `docs/contributing/README_POLICY.md` and repository diagrams using hash-pinned Python dependencies (`--require-hashes --no-deps`) and 40-char SHA-pinned actions.
-  - [`test-isolation.yml`](../.github/workflows/test-isolation.yml): Builds a shared CI image once (gated by Trivy `CRITICAL,HIGH` CVE scan + SPDX SBOM) and uses `scripts/ci_runtime_changes.py` to classify changed paths and run 23 isolated Docker jobs across `amd64` and native `arm64` (`test-arm64-smoke` on `ubuntu-24.04-arm`), including non-default port `12012`, concurrent/aborted storage recovery, conservative + realistic PixelData with `PIXEL_RANGE_CHECK=true` and C-GET integrity, standalone TLS + combined `restricted + tls` overlays, compressed syntaxes, negative/positive restricted mode, ad-hoc C-MOVE, `scripts/test-negative-verdicts.sh`, and live `pacs.sh` CLI checks.
+  - [`test-isolation.yml`](../.github/workflows/test-isolation.yml): Builds a shared CI image once (gated by Trivy `CRITICAL,HIGH` CVE scan + SPDX SBOM) and uses `scripts/ci_runtime_changes.py` to classify changed paths and run 24 isolated Docker jobs across `amd64` and native `arm64` (`test-arm64-smoke` on `ubuntu-24.04-arm`), including non-default port `12012`, concurrent/aborted storage recovery, conservative + realistic PixelData with `PIXEL_RANGE_CHECK=true` and C-GET integrity, standalone TLS + combined `restricted + tls` overlays, compressed syntaxes, negative/positive restricted mode, ad-hoc C-MOVE, `scripts/test-negative-verdicts.sh`, and live `pacs.sh` CLI checks.
   - [`security-scan.yml`](../.github/workflows/security-scan.yml): Weekly and manual native `amd64` + `arm64` image hygiene checks, Trivy `CRITICAL,HIGH` scans (visibility + fixable gates), SPDX SBOM artifacts, and SARIF upload to GitHub Code Scanning.
   - [`release-image.yml`](../.github/workflows/release-image.yml): On `v*` tags, performs native `amd64` + `arm64` single-build scan-then-push with container hygiene checks, Trivy `CRITICAL,HIGH` gates, SPDX SBOM artifacts (`release-evidence-<arch>`), multi-arch OCI manifest index publishing, and signed SLSA build-provenance + SPDX SBOM attestations on GHCR.
 

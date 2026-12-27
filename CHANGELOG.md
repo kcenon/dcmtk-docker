@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-27
+
+### Added
+- Ephemeral CA lifecycle and split-volume mTLS hardening (`scripts/gen-certs.sh`, `docker-compose.tls.yml`, `tests/test-tls-runtime.sh`): `ca-key.pem` is created inside an ephemeral `0700` temp dir and destroyed immediately after signing, legacy `ca-key.pem` files trigger regeneration, expired or `TLS_SERVER_SAN`-drifted certificates renew cleanly, `openssl s_client -verify_return_error` healthchecks let `docker-compose.tls.yml` stack cleanly with `docker-compose.restricted.yml`, and GitHub Private Vulnerability Reporting is enabled. (#187)
+- Native `linux/arm64` runtime smoke CI job (`test-arm64-smoke` on `ubuntu-24.04-arm` running the full suite plus standalone TLS runtime), Trivy SARIF upload to GitHub Code Scanning (`security-scan.yml`), container hygiene/arch checks in `security-scan.yml` and `release-image.yml`, hash-pinned `PyYAML==6.0.5` (`--require-hashes --no-deps`) in `doc-audit.yml`, and documented upstream unfixed CVE triage policy in `SECURITY.md`. (#188)
+- Encapsulated PDF (`EncapsulatedPDFStorage` with `dcm2pdf` payload SHA-256 verification), DICOM `List-of-UID` (`\`) and `PatientBirthDate`/`StudyTime` range queries, 250-instance `C-FIND-CANCEL` (`0xFE00`) early termination, unrecognized SOP Class rejection, and 12-way concurrent `C-ECHO`/`C-FIND` burst verification in `tests/test-protocol-coverage.sh` Cases 9-12. (#191)
+- Startup and pre-rebuild `.corrupt/*.corrupt` quarantine for malformed `.dcm` files in `scripts/entrypoint.sh` (excluded from `dcmqridx` discovery), plus active-load `SIGKILL` recovery, corrupt-blob quarantine, and external non-seed study preservation across `OID_ROOT`/`WLM_STATION_AE` re-seeding in `scripts/test-storage-recovery.sh`. (#190)
+
+### Fixed
+- Fail-closed TLS readiness, `--no-tls`, and `-aet "${CALLING_AE}"` enforcement in `scripts/wait-for-pacs.sh` (verified by `scripts/tests/test_wait_for_pacs.py` and the `wait-tls-missing-certs` case in `scripts/test-negative-verdicts.sh`), removed blind `storescu || true` / `sleep 1` masks in `tests/test-helpers.sh` and `tests/test-store.sh`, guarded `pacs.sh test` against running cleartext suites on an active TLS stack, and added PR-only `concurrency` groups across CI workflows. (#189)
+- Restricted `scripts/generate-test-data.sh` fixture discovery with `-type f` and aligned `tests/test-all.sh` fallback wait loop with Calling AE / TLS semantics. (#189, #190)
+
+### Security
+- Enforced `"arm64 native runtime smoke"` as the 32nd required branch-protection context across `develop` and `main`, removed obsolete `PACS_PEERS_MODE` references from `config/dcmqrscp-primary-restricted.cfg.template`, and verified combined `restricted + tls` runtime rejection (`Rogue_SCU` rejected with `Called AE Title Not Recognized`). (#187)
+
+### Documentation
+- Updated `VERSION`, `RELEASE.md`, `SECURITY.md`, `AGENTS.md`, `README.md`, `README.kr.md`, `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE.kr.md`, `docs/06_dcmqridx_behavior.md`, `docs/07_dicom_operations.md`, `docs/08_test_suite.md`, `docs/10_security.md`, `docs/12_development.md`, `.github/ISSUE_TEMPLATE/bug_report.yml`, and all light/dark architecture SVGs to reflect `v0.6.0` non-root `test-client`, multi-service mTLS, supply-chain hardening, persistence boundaries, and protocol coverage. (#187, #188, #189, #190, #191)
+
 ## [0.5.0] - 2026-12-27
 
 ### Added
@@ -137,7 +155,8 @@ a two-PACS topology plus a `storescp` C-MOVE receiver and a test-client SCU cont
 deterministic synthetic CT/MR/CR data, an opt-in AE-whitelist restricted profile, and a
 scripted DIMSE test suite with receiver-side C-MOVE verification.
 
-[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.5.0...develop
+[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.6.0...develop
+[0.6.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/kcenon/dcmtk-docker/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.3.0...v0.4.0
