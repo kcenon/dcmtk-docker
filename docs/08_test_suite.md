@@ -161,18 +161,24 @@ The host runner `bash scripts/test-storage-recovery.sh` also performs
 bidirectional PACS-to-PACS C-MOVE, three restarts, aborted mid-dataset
 C-STORE orphan-file verification (confirming zero 0-byte `.dcm` files remain),
 simulated 0-byte crash-orphan `.dcm` recovery across `SIGKILL`, graceful
-`pacs-server-2` restart under active `storescu` load, container recreation with
-`GENERATE_TEST_DATA=false` (confirming `read_only: true` and `pacs-data`
-self-containment), container recreation with volumes retained, an idle
-secondary `SIGKILL`, and live `OID_ROOT`/`WLM_STATION_AE` re-seeding across
-`pacs-server` and `mwl-server`. It verifies the complete instance set after
-each recovery event (note DCMTK's `index.dat` uses file locking without a WAL,
-so startup sweeps recover 0-byte `.dcm` orphans while non-zero torn writes on
-power loss require a manual volume wipe). It leaves the reported test-client
-workspace available for inspection. Use a fresh project for another full run
-because the disjoint instances intentionally remain stored. This dedicated CI
-suite runs separately from `test all`, which retains the shorter functional
-and load-smoke sequence. CI enables generated PixelData for the recovery job.
+`pacs-server-2` restart under active `storescu` load, active-load `SIGKILL`
+of `pacs-server-2` while receiving probes (verifying zero orphans, `dcmftest`
+cleanliness, all 65 baseline instances preserved, and post-crash writability),
+container recreation with `GENERATE_TEST_DATA=false` (confirming
+`read_only: true` and `pacs-data` self-containment), container recreation with
+volumes retained, an idle secondary `SIGKILL`, corrupt non-zero `.dcm`
+quarantine (bad Part 10 headers + truncated bodies moved to `.corrupt/*.corrupt`),
+external non-seed study preservation (`C-FIND` + `getscu` round-trip), and live
+`OID_ROOT`/`WLM_STATION_AE` re-seeding across `pacs-server` and `mwl-server`. It
+verifies the complete instance set after recovery events (note DCMTK's
+`index.dat` itself uses file locking without a WAL; startup sweeps delete
+0-byte `.dcm` orphans and quarantine unparseable blobs into `.corrupt/`,
+whereas direct `index.dat` corruption without a `sig` rebuild requires a
+manual volume wipe). It leaves the reported test-client workspace available for
+inspection. Use a fresh project for another full run because the disjoint
+instances intentionally remain stored. This dedicated CI suite runs separately
+from `test all`, which retains the shorter functional and load-smoke sequence.
+CI enables generated PixelData for the recovery job.
 
 The image rebuilds `dcmqrscp` from the matching Debian source package and
 applies `patches/atomic-store-filenames.patch` strictly with `patch --fuzz=0 -p1`

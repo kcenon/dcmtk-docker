@@ -90,6 +90,16 @@ compute_seed_signature() {
 }
 
 # ── Role: pacs-server (dcmqrscp) ────────────────────
+quarantine_corrupt_dcm() {
+    local file="$1"
+    local reason="$2"
+    local corrupt_dir="${STORAGE_DIR}/${AE_TITLE}/.corrupt"
+    mkdir -p "${corrupt_dir}"
+    local dest="${corrupt_dir}/$(basename "${file}").corrupt"
+    mv -f "${file}" "${dest}"
+    log_warn "Quarantined corrupt DICOM file (${reason}): ${file} -> ${dest}"
+}
+
 start_pacs_server() {
     configure_transfer_syntax
     log_info "Starting PACS server: AE_TITLE=${AE_TITLE}, PORT=${DICOM_PORT}"
@@ -107,6 +117,14 @@ start_pacs_server() {
     if [ "${orphans_removed}" -gt 0 ]; then
         log_warn "Removed ${orphans_removed} zero-byte crash-orphan .dcm file(s) from ${STORAGE_DIR}/${AE_TITLE}"
     fi
+
+    # Quarantine non-zero .dcm files with invalid Part 10 headers before startup.
+    local candidate
+    while IFS= read -r -d '' candidate; do
+        if ! dcmftest "${candidate}" >/dev/null 2>&1; then
+            quarantine_corrupt_dcm "${candidate}" "failed dcmftest"
+        fi
+    done < <(find "${STORAGE_DIR}/${AE_TITLE}" -maxdepth 1 -type f -name '*.dcm' -print0 2>/dev/null || true)
 
     # Process config template with an explicit variable allowlist.
     if [ -f "${CONFIG_TEMPLATE}" ]; then
@@ -179,7 +197,13 @@ start_pacs_server() {
                     exit 1
                 fi
                 log_info "Registering DICOM files with PACS database (${dcm_count} seed files)..."
-                if find "${STORAGE_DIR}/${AE_TITLE}" -type f -name "*.dcm" -exec \
+                local stored_dcm
+                while IFS= read -r -d '' stored_dcm; do
+                    if ! dcmdump -q "${stored_dcm}" >/dev/null 2>&1; then
+                        quarantine_corrupt_dcm "${stored_dcm}" "failed dcmdump"
+                    fi
+                done < <(find "${STORAGE_DIR}/${AE_TITLE}" -maxdepth 1 -type f -name '*.dcm' -print0 2>/dev/null || true)
+                if find "${STORAGE_DIR}/${AE_TITLE}" -not -path "${STORAGE_DIR}/${AE_TITLE}/.corrupt/*" -type f -name "*.dcm" -exec \
                         dcmqridx "${STORAGE_DIR}/${AE_TITLE}" {} + >/tmp/dcmqridx.err 2>&1; then
                     rm -f /tmp/dcmqridx.err
                     printf '%s\n' "${sig}" > "$marker"

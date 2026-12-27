@@ -76,7 +76,7 @@ existing_output_is_current() {
             mr) count="${MANIFEST_MR_COUNT}" ;;
             cr) count="${MANIFEST_CR_COUNT}" ;;
         esac
-        [ "$(find "${OUTPUT_DIR}/${mod}" -maxdepth 1 -name '*.dcm' 2>/dev/null | wc -l)" -eq "${count}" ] || return 1
+        [ "$(find "${OUTPUT_DIR}/${mod}" -maxdepth 1 -type f -name '*.dcm' 2>/dev/null | wc -l)" -eq "${count}" ] || return 1
     done
 
     for i in $(seq 1 "${MANIFEST_CT_COUNT}"); do
