@@ -1,6 +1,6 @@
 # DCMTK PACS Test Environment
 
-**Status: active** | **Latest release:** [v0.6.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.6.0) ([changelog](CHANGELOG.md))
+**Status: active** | **Latest release:** [v0.7.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.7.0) ([changelog](CHANGELOG.md))
 
 **Language:** **English** | [한국어](README.kr.md)
 

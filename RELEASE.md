@@ -87,10 +87,13 @@ digest rather than an unmerged feature commit:
 > merging, enforce `strict: true` (branch must be up to date), enforce rules for
 > administrators (`enforce_admins: true`), require conversation resolution
 > (`required_conversation_resolution: true`), forbid force-pushes and branch
-> deletion, and pair with `.github/CODEOWNERS` ownership rules. GitHub Actions
-> enforces `allowed_actions: selected` (GitHub-owned, verified creators, and an
-> explicit allowlist) alongside `sha_pinning_required: true` across the
-> repository.
+> deletion, and pair with `.github/CODEOWNERS` ownership rules. Because GitHub
+> prohibits self-approval on a single-maintainer repository,
+> `required_approving_review_count` is `0`, compensated by `enforce_admins: true`,
+> `strict: true`, `required_conversation_resolution: true`, `.github/CODEOWNERS`,
+> and all 32 required CI contexts. GitHub Actions enforces
+> `allowed_actions: selected` (GitHub-owned, verified creators, and an explicit
+> allowlist) alongside `sha_pinning_required: true` across the repository.
 >
 > **Required checks (32 contexts):** `develop` and `main` require every check from
 > `Test Isolation` (including `build shared CI image`, `arm64 native runtime smoke`,

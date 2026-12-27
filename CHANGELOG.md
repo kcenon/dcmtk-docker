@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-27
+
+### Added
+- Runtime-aware, overlay-order-independent PACS healthcheck (`scripts/healthcheck-pacs.sh`) with unit coverage (`scripts/tests/test_healthcheck_pacs.py`), switching automatically across permissive `echoscu`, restricted cleartext `nc -z`, and fail-closed mTLS `openssl s_client` with SAN-driven `-verify_hostname`/`-verify_ip` and `-verify_return_error` while preserving `pacs-server` `start_period: 180s` in either `-f` overlay order. (#195)
+- Shared container hygiene composite action (`.github/actions/verify-image-hygiene`) wired into `test-isolation.yml`, `security-scan.yml`, and `release-image.yml`, capturing `dpkg-manifest-<arch>.txt` build inventories and adding automatic `main` push and release-tag Trivy SARIF uploads to GitHub Code Scanning. (#196)
+- Storage recovery helper (`scripts/pacs-storage-recovery.sh`) and host unit tests (`scripts/tests/test_entrypoint_recovery.py`) performing single-pass O(1) Perl Part 10 sweeps, collision-safe `.corrupt/*.corrupt` quarantine, and startup `dcmqridx -p` `index.dat` parity verification with automatic rebuild across both `pacs-server` and `pacs-server-2`. (#197)
+- Fail-closed mTLS support in `tests/test-protocol-coverage.sh` (enabled for `./pacs.sh test protocol-coverage` on active TLS stacks and wired into CI `test-tls-serving`), plus Korean UTF-8 Hangul `PatientName` C-FIND positive/negative matching (Case 4), Patient Root (`-P`) `PATIENT`-level C-GET retrieval (Case 13), and invalid `QueryRetrieveLevel` rejection with post-rejection health verification (Case 14). (#198)
+
+### Fixed
+- Routed `./pacs.sh echo` for `pacs-server` and `pacs-server-2` through `test-client` under active restricted overlays even when host `echoscu` is installed, and fixed IP-only `TLS_SERVER_SAN` certificate idempotency checks in `scripts/gen-certs.sh` (`DNS:|IP Address:`). (#195)
+
+### Security
+- Hardened live GitHub Actions repository policy to `allowed_actions: selected` (GitHub-owned, verified creators, and an explicit action allowlist) alongside `sha_pinning_required: true`, and verified reversed `tls + restricted` overlay ordering and restricted `./pacs.sh echo` in CI. (#195, #196)
+
+### Documentation
+- Synchronized `VERSION`, `README.md`, `README.kr.md`, `SECURITY.md`, `RELEASE.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE.kr.md`, `docs/05_usage_guide.md`, `docs/06_dcmqridx_behavior.md`, `docs/07_dicom_operations.md`, `docs/08_test_suite.md`, `docs/10_security.md`, `docs/11_troubleshooting.md`, `docs/12_development.md`, `.github/ISSUE_TEMPLATE/bug_report.yml`, and light/dark architecture SVGs for `v0.7.0`, including candid documentation of the solo-maintainer branch-review posture and compensating CI/admin controls in `RELEASE.md`.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added
@@ -155,7 +172,8 @@ a two-PACS topology plus a `storescp` C-MOVE receiver and a test-client SCU cont
 deterministic synthetic CT/MR/CR data, an opt-in AE-whitelist restricted profile, and a
 scripted DIMSE test suite with receiver-side C-MOVE verification.
 
-[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.6.0...develop
+[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.7.0...develop
+[0.7.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/kcenon/dcmtk-docker/compare/v0.4.0...v0.4.1
