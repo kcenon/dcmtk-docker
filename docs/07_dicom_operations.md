@@ -153,7 +153,7 @@ HostTable BEGIN
 HostTable END
 ```
 
-Then rebuild: `docker compose up -d --build pacs-server`
+Then rebuild: `docker compose up -d --build pacs-server` (or register runtime peers without editing templates via `./pacs.sh add-peer` / `EXTRA_PEERS`).
 
 ## Protocol Capability Matrix and Boundaries
 
@@ -162,9 +162,10 @@ Verified DICOM capabilities across `dcmqrscp`, `storescp`, `wlmscpfs`, and SCU c
 | Area | Verified Scope | Boundary / Unsupported Notes |
 |------|----------------|------------------------------|
 | Query/Retrieve Models | Patient Root (`-P`: PATIENT/STUDY/SERIES/IMAGE) and Study Root (`-S`: STUDY/SERIES/IMAGE) | `dcmqrscp` drops `ModalitiesInStudy` at `STUDY` level; filter `Modality` at `SERIES` level |
-| Search Filters | Wildcards (`*`, `?`), `AccessionNumber`, exact `StudyDate`, closed/open-ended date ranges (`YYYYMMDD-`), negative zero-match | Custom private-tag query matching is not indexed |
+| Search Filters | Wildcards (`*`, `?`), `AccessionNumber`, `List-of-UID` (`\`), exact dates and closed/open ranges (`StudyDate`, `PatientBirthDate`, `StudyTime`), negative zero-match | Custom private-tag query matching is not indexed |
+| Query Lifecycle & Limits | `C-FIND-CANCEL` mid-stream termination (`findscu --cancel`), `12`-association concurrent `C-ECHO` + `C-FIND` burst (within `MAX_ASSOCIATIONS=16`) | Server-side association limit defaults to `16` and requires restart to change |
 | Retrieval | C-MOVE (`STUDY`/`SERIES`/`IMAGE` + unknown destination `MoveDestinationUnknown` refusal); C-GET (`STUDY`/`SERIES`/`IMAGE` + empty retrieval) | C-MOVE requires peer registration in HostTable (`EXTRA_PEERS` or template); `movescu` has no TLS |
-| Composite IODs | `CTImageStorage`, `MRImageStorage`, `ComputedRadiographyImageStorage`, `SecondaryCaptureImageStorage` (`RGB`), `UltrasoundMultiframeImageStorage`, `BasicTextSRStorage` | No proprietary private IOD storage profiles outside DCMTK defaults |
+| Composite IODs | `CTImageStorage`, `MRImageStorage`, `ComputedRadiographyImageStorage`, `SecondaryCaptureImageStorage` (`RGB`), `UltrasoundMultiframeImageStorage`, `BasicTextSRStorage`, `EncapsulatedPDFStorage` (`application/pdf`), unrecognized SOP Class rejection | No proprietary private IOD storage profiles outside DCMTK defaults |
 | Dataset Semantics | `SpecificCharacterSet=ISO_IR 192` (UTF-8), private creator/data tags, `4096`-byte PDU fragmentation, duplicate SOP Instance UID overwrite | Index stores no DICOMweb JSON/bulkdata model |
 | Transfer Syntaxes | Uncompressed (`ExplicitVRLittleEndian`, `ImplicitVRLittleEndian`, `ExplicitVRBigEndian`), opt-in lossless (`JPEG Lossless`, `JPEG-LS`, `RLE`), explicit TS rejection | No JPEG 2000 / HTJ2K codec; `dcmqrscp` does not transcode compressed to uncompressed on C-MOVE |
 | Security & Worklist | Mutual TLS (`+tls`/`+cf`/`-rc`) on PACS/storescp; Modality Worklist (`wlmscpfs`, `findscu -W`) | `wlmscpfs` and `movescu` are cleartext-only; no DICOMweb, MPPS, Storage Commitment, or DIMSE delete |

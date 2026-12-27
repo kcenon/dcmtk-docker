@@ -424,10 +424,17 @@ isolation) tests extended DICOM protocol interoperability in disjoint
 - **Structured Report**: `BasicTextSRStorage` container/text object without
   PixelData verified end-to-end across store, SERIES `Modality=SR` query,
   C-MOVE, and C-GET.
+- **Encapsulated PDF**: `EncapsulatedPDFStorage` (`1.2.840.10008.5.1.4.1.1.104.1`)
+  with `application/pdf` payload verified across C-STORE, `Modality=DOC` query,
+  C-MOVE, C-GET, and `dcm2pdf` byte-for-byte SHA-256 verification.
 - **UTF-8 character set (`ISO_IR 192`)**: Korean Hangul and Latin umlaut strings
   preserved across `dump2dcm`, C-STORE, C-FIND, and C-GET.
 - **Private tags & PDU fragmentation**: custom private creator/data elements
   and `128x128` round-trips with `--max-pdu 4096`.
-- **Negative TS rejection & duplicate UID overwrite**: rejects compressed
-  transfer syntaxes absent from the active PACS preset and verifies
-  overwrite semantics when re-storing the same `SOPInstanceUID`.
+- **List-of-UID, DA/TM ranges & `C-FIND-CANCEL`**: `\`-delimited multi-UID
+  queries, `PatientBirthDate` / `StudyTime` closed range matching, and early
+  query cancellation via `findscu --cancel 1` (`FE00`).
+- **Negative rejections, duplicate overwrite & burst concurrency**: rejects
+  unsupported compressed transfer syntaxes and unrecognized SOP Class UIDs,
+  verifies duplicate `SOPInstanceUID` overwrite semantics, and exercises a
+  12-association concurrent `C-ECHO` + `C-FIND` burst within `MAX_ASSOCIATIONS=16`.
