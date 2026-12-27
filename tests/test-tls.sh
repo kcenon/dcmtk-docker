@@ -80,27 +80,35 @@ probe_mtls_echo() {
 }
 
 probe_plaintext_refused() {
-    local host="$1" port="$2" ae="$3" tag="$4" rc=0
+    local host="$1" port="$2" ae="$3" tag="$4" rc=0 out=""
+    local log="${TLS_LOG_DIR}/${tag}-plaintext.log"
     if timeout 15 echoscu -aet "${MY_AE}" -aec "${ae}" -to 5 "${host}" "${port}" \
-            >"${TLS_LOG_DIR}/${tag}-plaintext.log" 2>&1; then
+            >"${log}" 2>&1; then
         return 1
     else
         rc=$?
-        [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ]
+        out=$(cat "${log}" 2>/dev/null || true)
+        [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] \
+            && grep -Eqi 'Association Request Failed|TCP Initialization Error|Peer aborted|Connection reset|EOF|closed|Protocol Error|TLS|SSL|handshake' <<<"${out}" \
+            && ! grep -Eqi 'Invalid parameter|usage:|No such file|Unknown option' <<<"${out}"
     fi
 }
 
 probe_rogue_cert_refused() {
-    local host="$1" port="$2" ae="$3" tag="$4" rc=0
+    local host="$1" port="$2" ae="$3" tag="$4" rc=0 out=""
+    local log="${TLS_LOG_DIR}/${tag}-rogue.log"
     if timeout 15 echoscu -to 5 \
             +tls "${TLS_LOG_DIR}/rogue/key.pem" "${TLS_LOG_DIR}/rogue/cert.pem" \
             +cf "${CERT_DIR}/ca-cert.pem" -rc \
             -aet "${MY_AE}" -aec "${ae}" "${host}" "${port}" \
-            >"${TLS_LOG_DIR}/${tag}-rogue.log" 2>&1; then
+            >"${log}" 2>&1; then
         return 1
     else
         rc=$?
-        [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ]
+        out=$(cat "${log}" 2>/dev/null || true)
+        [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] \
+            && grep -Eqi 'TLS|SSL|certificate|alert|handshake|Association Request Failed|Peer aborted|Connection reset|EOF|closed' <<<"${out}" \
+            && ! grep -Eqi 'Invalid parameter|usage:|No such file|Unknown option' <<<"${out}"
     fi
 }
 

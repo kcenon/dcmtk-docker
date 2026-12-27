@@ -352,6 +352,35 @@ receiver_dcm_count() {
     find "${storage_dir}" -type f -name '*.dcm' 2>/dev/null | wc -l | tr -d ' '
 }
 
+# Poll receiver storage until at least `expected` .dcm files arrive (or timeout).
+# Replaces blind fixed sleeps in C-MOVE tests while still allowing verify_move_count
+# to fail if fewer or more instances than expected are present.
+# Usage: wait_for_receiver_count <expected> [timeout_seconds] [storage_dir]
+wait_for_receiver_count() {
+    local expected="$1"
+    local timeout_sec="${2:-${MOVE_SETTLE_TIMEOUT:-10}}"
+    local storage_dir="${3:-$(receiver_storage_dir)}"
+
+    if [ "${expected}" -eq 0 ]; then
+        sleep "${MOVE_ZERO_SETTLE_SECONDS:-0.5}"
+        return 0
+    fi
+
+    local deadline=$(( $(date +%s) + timeout_sec ))
+    local count
+    while true; do
+        count=$(receiver_dcm_count "${storage_dir}" 2>/dev/null || echo 0)
+        if [ "${count}" -ge "${expected}" ]; then
+            sleep 0.2
+            return 0
+        fi
+        if [ "$(date +%s)" -ge "${deadline}" ]; then
+            return 0
+        fi
+        sleep 0.2
+    done
+}
+
 # Dump receiver storage contents on failure to aid debugging.
 #
 # Usage: receiver_dump_storage [storage_dir]

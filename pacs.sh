@@ -45,7 +45,7 @@ fi
 # ── Service definitions ──────────────────────────
 ALL_SERVICES=(pacs-server pacs-server-2 storescp-receiver mwl-server test-client)
 SCP_SERVICES=(pacs-server pacs-server-2 storescp-receiver mwl-server)
-VALID_TESTS=(all echo store find move get pixeldata transfer-syntax load-smoke concurrent-store worklist adhoc-peers)
+VALID_TESTS=(all echo store find move get pixeldata transfer-syntax load-smoke concurrent-store worklist adhoc-peers adhoc-cmove tls)
 
 # ── Helper functions ─────────────────────────────
 info()  { printf "${C_CYAN}>>>${C_RESET} %s\n" "$*"; }
@@ -140,7 +140,7 @@ read_env_value() {
     local file
     for file in .env env.default; do
         if [ -f "${file}" ]; then
-            value=$(awk -F= -v key="${key}" '
+            value=$(awk -F= -v key="${key}" -v sq="'" '
                 { sub(/\r$/, "") }
                 $0 ~ /^[[:space:]]*#/ { next }
                 {
@@ -150,6 +150,10 @@ read_env_value() {
                 lhs == key {
                     sub(/^[^=]*=/, "")
                     gsub(/^[[:space:]]+|[[:space:]]+$/, "")
+                    if (length($0) >= 2 && ((substr($0, 1, 1) == "\"" && substr($0, length($0), 1) == "\"") ||
+                                            (substr($0, 1, 1) == sq   && substr($0, length($0), 1) == sq))) {
+                        $0 = substr($0, 2, length($0) - 2)
+                    }
                     print
                     exit
                 }
@@ -361,7 +365,10 @@ clean_pacs_storage() {
     # Restart the PACS services so dcmqrscp re-reads its (now-empty) index.
     info "Restarting PACS services to reload empty index"
     ${DC} restart pacs-server pacs-server-2 >/dev/null
-    wait_for_services 60 pacs-server pacs-server-2 || warn "PACS services not healthy after restart"
+    if ! wait_for_services "${PACS_RESTART_WAIT_TIMEOUT:-60}" pacs-server pacs-server-2; then
+        err "PACS services did not become healthy after storage cleanup"
+        return 1
+    fi
 }
 
 cmd_test() {
@@ -576,8 +583,54 @@ cmd_echo() {
         calling_ae=$(read_env_value "TEST_SCU_AE_TITLE" "TEST_SCU")
     fi
 
-    # Try host-side echoscu first
-    if command -v echoscu &>/dev/null; then
+    local cid="" state="not found" tls_active=false container_env=""
+    cid=$(service_container_id test-client)
+    if [ -n "${cid}" ]; then
+        state=$(docker inspect --format='{{.State.Status}}' "${cid}" 2>/dev/null || echo "not found")
+        if [ "${state}" = "running" ]; then
+            container_env=$(docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' "${cid}" 2>/dev/null || true)
+            if grep -qx 'TLS_ENABLED=true' <<<"${container_env}"; then
+                tls_active=true
+            fi
+        fi
+    fi
+
+    local target_host="${host}"
+    local target_port="${port}"
+    local is_wlm=false
+    if is_loopback_host "${host}"; then
+        case "${port}" in
+            "${pacs1_host_port}") target_host="pacs-server"; target_port="${internal_port}" ;;
+            "${pacs2_host_port}") target_host="pacs-server-2"; target_port="${internal_port}" ;;
+            "${storescp_host_port}") target_host="storescp-receiver"; target_port="${internal_port}" ;;
+            "${wlm_host_port}") target_host="mwl-server"; target_port="${internal_port}"; is_wlm=true ;;
+        esac
+    elif [ "${host}" = "mwl-server" ]; then
+        is_wlm=true
+    fi
+
+    local target_uses_tls=false
+    if [ "${tls_active}" = true ] && [ "${is_wlm}" = false ]; then
+        if [ "${host}" != "${target_host}" ] \
+           || [ "${host}" = "pacs-server" ] \
+           || [ "${host}" = "pacs-server-2" ] \
+           || [ "${host}" = "storescp-receiver" ]; then
+            target_uses_tls=true
+        fi
+    fi
+
+    if [ "${target_uses_tls}" = true ]; then
+        info "C-ECHO to ${target_host}:${target_port} (mTLS via test-client container, called AE: ${called_ae}, calling AE: ${calling_ae})"
+        if ${DC} exec -T test-client echoscu \
+                +tls /dicom/certs/client-key.pem /dicom/certs/client-cert.pem \
+                +cf /dicom/certs/ca-cert.pem -rc \
+                -aet "${calling_ae}" -aec "${called_ae}" "${target_host}" "${target_port}"; then
+            ok "C-ECHO succeeded"
+        else
+            err "C-ECHO failed"
+            return 1
+        fi
+    elif command -v echoscu &>/dev/null; then
         info "C-ECHO to ${host}:${port} (host, called AE: ${called_ae}, calling AE: ${calling_ae})"
         if echoscu -aet "${calling_ae}" -aec "${called_ae}" "${host}" "${port}"; then
             ok "C-ECHO succeeded"
@@ -586,28 +639,9 @@ cmd_echo() {
             return 1
         fi
     else
-        # Fallback: use test-client container
-        local cid state
-        cid=$(service_container_id test-client)
-        if [ -z "${cid}" ]; then
-            state="not found"
-        else
-            state=$(docker inspect --format='{{.State.Status}}' "${cid}" 2>/dev/null || echo "not found")
-        fi
         if [ "${state}" != "running" ]; then
             err "No local echoscu and test-client is not running"
             exit 1
-        fi
-
-        local target_host="${host}"
-        local target_port="${port}"
-        if is_loopback_host "${host}"; then
-            case "${port}" in
-                "${pacs1_host_port}") target_host="pacs-server"; target_port="${internal_port}" ;;
-                "${pacs2_host_port}") target_host="pacs-server-2"; target_port="${internal_port}" ;;
-                "${storescp_host_port}") target_host="storescp-receiver"; target_port="${internal_port}" ;;
-                "${wlm_host_port}") target_host="mwl-server"; target_port="${internal_port}" ;;
-            esac
         fi
 
         info "C-ECHO to ${target_host}:${target_port} (via test-client container, called AE: ${called_ae}, calling AE: ${calling_ae})"
@@ -632,7 +666,8 @@ ${C_BOLD}Commands:${C_RESET}
   ${C_GREEN}down${C_RESET}              Stop all services
   ${C_GREEN}status${C_RESET}            Show service health, ports, and AE titles
   ${C_GREEN}test${C_RESET} [suite]      Run tests (all, echo, store, find, move, get, pixeldata,
-                    transfer-syntax, load-smoke, concurrent-store, worklist, adhoc-peers)
+                    transfer-syntax, load-smoke, concurrent-store, worklist,
+                    adhoc-peers, adhoc-cmove, tls)
                     Note: the restricted-mode suite is CI-only (compose overlay),
                     not a './pacs.sh test' target
   ${C_GREEN}logs${C_RESET} [service]    Tail logs (all or specific service)
@@ -719,19 +754,37 @@ cmd_add_peer() {
     else
         newval="${entry}"
     fi
-    if grep -q '^EXTRA_PEERS=' .env 2>/dev/null; then
-        sed -i.bak "s|^EXTRA_PEERS=.*|EXTRA_PEERS=${newval}|" .env && rm -f .env.bak
+    local env_tmp
+    env_tmp=$(mktemp .env.tmp.XXXXXX)
+    if awk -v newval="${newval}" '
+        BEGIN { replaced = 0 }
+        !replaced && $0 ~ /^[[:space:]]*EXTRA_PEERS=/ {
+            print "EXTRA_PEERS=" newval
+            replaced = 1
+            next
+        }
+        { print }
+        END {
+            if (!replaced) {
+                print "EXTRA_PEERS=" newval
+            }
+        }
+    ' .env > "${env_tmp}"; then
+        mv "${env_tmp}" .env
     else
-        echo "EXTRA_PEERS=${newval}" >> .env
+        rm -f "${env_tmp}"
+        err "Failed to update .env with new peer"
+        exit 1
     fi
     info "Registered ad-hoc peer: ${entry}"
     info "Restarting PACS services to apply..."
     ${DC} up -d pacs-server pacs-server-2
-    if wait_for_services 60 pacs-server pacs-server-2; then
+    if wait_for_services "${PACS_RESTART_WAIT_TIMEOUT:-60}" pacs-server pacs-server-2; then
         ok "Peer '${name}' is now a valid C-MOVE destination"
         info "EXTRA_PEERS=${newval}"
     else
-        warn "PACS services not healthy after restart"
+        err "PACS services did not become healthy after restart"
+        return 1
     fi
 }
 

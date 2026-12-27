@@ -723,6 +723,14 @@ jobs:
       - name: Verify secure C-ECHO and plaintext rejection
         if: needs.changes.outputs.runtime == 'true'
         run: docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.tls.yml exec -T test-client /tests/test-tls.sh
+      - name: Verify live CLI on TLS stack (pacs.sh test tls and pacs.sh echo)
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          ./pacs.sh test tls
+          ./pacs.sh echo
+          ./pacs.sh echo localhost 11113
+          ./pacs.sh echo 127.0.0.1 11114
+          ./pacs.sh echo localhost 11115
       - name: Keep TLS when add-peer recreates the PACS (#136)
         if: needs.changes.outputs.runtime == 'true'
         # The stack was started with -f flags and COMPOSE_FILE is unset, as in

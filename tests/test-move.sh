@@ -23,10 +23,9 @@ STORESCP_AE="${STORESCP_AE_TITLE:-STORE_SCP}"
 TEST_DATA_DIR="${TEST_DATA_DIR:-/dicom/testdata}"
 OID_ROOT="${OID_ROOT:-${DEFAULT_OID_ROOT}}"
 RECEIVER_STORAGE_DIR="$(receiver_storage_dir)"
-# Settle window for storescp to flush incoming instances to disk before
-# we count them. Keep small to avoid inflating wall-clock time when the
-# whole suite runs.
-MOVE_SETTLE_SECONDS="${MOVE_SETTLE_SECONDS:-2}"
+# Bounded poll timeout for storescp to flush incoming instances to disk before
+# counting them. Avoids blind sleeps while failing fast on missing files.
+MOVE_SETTLE_TIMEOUT="${MOVE_SETTLE_TIMEOUT:-10}"
 print_verbose "OID_ROOT=${OID_ROOT}"
 print_verbose "RECEIVER_STORAGE_DIR=${RECEIVER_STORAGE_DIR}"
 
@@ -70,7 +69,7 @@ run_test "retrieve CT study PAT001 to ${STORESCP_AE}" "C-MOVE" \
         -S "${PACS_HOST}" "${PACS_PORT}" \
         -k QueryRetrieveLevel=STUDY \
         -k StudyInstanceUID="${CT_STUDY_UID}" || true
-sleep "${MOVE_SETTLE_SECONDS}"
+wait_for_receiver_count "${CT_EXPECTED}" "${MOVE_SETTLE_TIMEOUT}" "${RECEIVER_STORAGE_DIR}"
 verify_move_count "CT study PAT001 instance count" "${CT_EXPECTED}" "${RECEIVER_STORAGE_DIR}" || true
 verify_move_uids  "CT study PAT001 UIDs"           "${CT_STUDY_UID}" "" "${RECEIVER_STORAGE_DIR}" || true
 
@@ -83,7 +82,7 @@ run_test "retrieve MR study PAT002 to ${STORESCP_AE}" "C-MOVE" \
         -S "${PACS_HOST}" "${PACS_PORT}" \
         -k QueryRetrieveLevel=STUDY \
         -k StudyInstanceUID="${MR_STUDY_UID}" || true
-sleep "${MOVE_SETTLE_SECONDS}"
+wait_for_receiver_count "${MR_EXPECTED}" "${MOVE_SETTLE_TIMEOUT}" "${RECEIVER_STORAGE_DIR}"
 verify_move_count "MR study PAT002 instance count" "${MR_EXPECTED}" "${RECEIVER_STORAGE_DIR}" || true
 verify_move_uids  "MR study PAT002 UIDs"           "${MR_STUDY_UID}" "" "${RECEIVER_STORAGE_DIR}" || true
 
@@ -96,7 +95,7 @@ run_test "retrieve CR study PAT003 to ${STORESCP_AE}" "C-MOVE" \
         -S "${PACS_HOST}" "${PACS_PORT}" \
         -k QueryRetrieveLevel=STUDY \
         -k StudyInstanceUID="${CR_STUDY_UID}" || true
-sleep "${MOVE_SETTLE_SECONDS}"
+wait_for_receiver_count "${CR_EXPECTED}" "${MOVE_SETTLE_TIMEOUT}" "${RECEIVER_STORAGE_DIR}"
 verify_move_count "CR study PAT003 instance count" "${CR_EXPECTED}" "${RECEIVER_STORAGE_DIR}" || true
 verify_move_uids  "CR study PAT003 UIDs"           "${CR_STUDY_UID}" "" "${RECEIVER_STORAGE_DIR}" || true
 
@@ -121,7 +120,7 @@ else
     printf '%s\n' "${MOVE_OUTPUT}" | tail -n 10
     TEST_FAILED=$((TEST_FAILED + 1))
 fi
-sleep "${MOVE_SETTLE_SECONDS}"
+wait_for_receiver_count 0 "${MOVE_SETTLE_TIMEOUT}" "${RECEIVER_STORAGE_DIR}"
 verify_move_count "nonexistent study leaves receiver empty" 0 "${RECEIVER_STORAGE_DIR}" || true
 
 # ── Test 5: C-MOVE at SERIES level ───────────────────
@@ -135,7 +134,7 @@ run_test "retrieve MR T1 series (SERIES level) to ${STORESCP_AE}" "C-MOVE" \
         -k QueryRetrieveLevel=SERIES \
         -k StudyInstanceUID="${MR_STUDY_UID}" \
         -k SeriesInstanceUID="${T1_SERIES_UID}" || true
-sleep "${MOVE_SETTLE_SECONDS}"
+wait_for_receiver_count "${T1_EXPECTED}" "${MOVE_SETTLE_TIMEOUT}" "${RECEIVER_STORAGE_DIR}"
 verify_move_count "MR T1 series instance count"  "${T1_EXPECTED}"     "${RECEIVER_STORAGE_DIR}" || true
 verify_move_uids  "MR T1 series UIDs"            "${MR_STUDY_UID}"    "${T1_SERIES_UID}" "${RECEIVER_STORAGE_DIR}" || true
 
