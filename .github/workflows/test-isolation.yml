@@ -751,6 +751,14 @@ jobs:
             fi
           done
           tls exec -T test-client /tests/test-tls.sh
+      - name: Verify no CA private key persists in any TLS container
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          tls() { docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.tls.yml "$@"; }
+          for svc in pacs-server pacs-server-2 storescp-receiver; do
+            tls exec -T "$svc" sh -c 'test ! -e /dicom/certs/ca-key.pem && test ! -e /dicom/client-certs/ca-key.pem'
+          done
+          tls exec -T test-client sh -c 'test ! -e /dicom/certs/ca-key.pem && test ! -e /dicom/certs/server-key.pem'
       - name: Collect TLS evidence
         if: needs.changes.outputs.runtime == 'true' && always()
         run: |
@@ -764,9 +772,32 @@ jobs:
           path: |
             tls-server.log
             tls-probes.tgz
+      - name: Verify combined restricted + TLS overlay
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.tls.yml down -v
+          cp env.default .env
+          comb() { docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml -f docker-compose.tls.yml "$@"; }
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" comb up -d --no-build --wait --wait-timeout 120
+          comb exec -T test-client /tests/test-tls.sh
+          for target in "pacs-server:${PACS1_AE_TITLE:-DCMTK_PACS}" "pacs-server-2:${PACS2_AE_TITLE:-DCMTK_PAC2}"; do
+            host="${target%%:*}"; ae="${target#*:}"
+            rc=0
+            out=$(comb exec -T test-client echoscu -to 5 \
+              +tls /dicom/certs/client-key.pem /dicom/certs/client-cert.pem \
+              +cf /dicom/certs/ca-cert.pem -rc \
+              -aet ROGUE_SCU -aec "$ae" "$host" "${DICOM_PORT}" 2>&1) || rc=$?
+            echo "$out"
+            test "$rc" -ne 0
+            grep -Eqi 'Association Rejected|BadAEService|Rejected' <<<"$out"
+          done
+          for svc in pacs-server pacs-server-2 storescp-receiver; do
+            comb exec -T "$svc" sh -c 'test ! -e /dicom/certs/ca-key.pem && test ! -e /dicom/client-certs/ca-key.pem'
+          done
+          comb exec -T test-client sh -c 'test ! -e /dicom/certs/ca-key.pem && test ! -e /dicom/certs/server-key.pem'
       - name: Tear down stack
         if: needs.changes.outputs.runtime == 'true' && always()
-        run: docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.tls.yml down -v
+        run: docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml -f docker-compose.tls.yml down -v --remove-orphans
 
   test-tls-runtime:
     name: independent storescp TLS runtime

@@ -9,12 +9,14 @@
 #   docker compose -f docker-compose.yml -f docker-compose.tls.yml \
 #       exec test-client /tests/test-tls.sh
 #
-# The shared entrypoint cert generator creates a self-signed CA + server +
-# client cert (X.509 v3 with SAN/KU/EKU) into tls-certs (/dicom/certs) under
-# an exclusive flock lock, and copies ONLY the client keypair + CA public
-# certificate into tls-client-certs (/dicom/client-certs). test-client mounts
-# only tls-client-certs read-only, so ca-key.pem and server-key.pem never
-# leave the SCP containers.
+# The shared entrypoint cert generator creates an ephemeral CA (immediately
+# destroyed after signing, never persisted to tls-certs or tls-client-certs)
+# plus server + client certs (X.509 v3 with SAN/KU/EKU) into tls-certs
+# (/dicom/certs) under an exclusive flock lock, and installs ONLY the client
+# keypair + CA public certificate into tls-client-certs (/dicom/client-certs).
+# PACS healthchecks probe the real mTLS handshake via openssl s_client so
+# stacking docker-compose.restricted.yml and docker-compose.tls.yml never
+# rejects a HEALTHCHECK Calling AE Title.
 
 services:
   pacs-server:
@@ -25,13 +27,15 @@ services:
     volumes:
       - tls-certs:/dicom/certs
       - tls-client-certs:/dicom/client-certs
-    # Probe the actual TLS listener using the generated client certificate.
+    # Probe the real mTLS listener without triggering dcmqrscp Calling-AE rejection
+    # when combined with docker-compose.restricted.yml; keep 180s start_period for
+    # realistic PixelData generation.
     healthcheck:
-      test: ["CMD-SHELL", "echoscu +tls /dicom/client-certs/client-key.pem /dicom/client-certs/client-cert.pem +cf /dicom/client-certs/ca-cert.pem -rc -aet HEALTHCHECK -aec $$AE_TITLE localhost $$DICOM_PORT"]
+      test: ["CMD-SHELL", "openssl s_client -connect localhost:$$DICOM_PORT -CAfile /dicom/client-certs/ca-cert.pem -cert /dicom/client-certs/client-cert.pem -key /dicom/client-certs/client-key.pem -verify_return_error </dev/null >/dev/null 2>&1"]
       interval: 10s
       timeout: 5s
       retries: 6
-      start_period: 15s
+      start_period: 180s
 
   pacs-server-2:
     environment:
@@ -42,7 +46,7 @@ services:
       - tls-certs:/dicom/certs
       - tls-client-certs:/dicom/client-certs
     healthcheck:
-      test: ["CMD-SHELL", "echoscu +tls /dicom/client-certs/client-key.pem /dicom/client-certs/client-cert.pem +cf /dicom/client-certs/ca-cert.pem -rc -aet HEALTHCHECK -aec $$AE_TITLE localhost $$DICOM_PORT"]
+      test: ["CMD-SHELL", "openssl s_client -connect localhost:$$DICOM_PORT -CAfile /dicom/client-certs/ca-cert.pem -cert /dicom/client-certs/client-cert.pem -key /dicom/client-certs/client-key.pem -verify_return_error </dev/null >/dev/null 2>&1"]
       interval: 10s
       timeout: 5s
       retries: 6

@@ -63,7 +63,7 @@ Container and CI security defaults applied in this repository:
   `${HOST_UID:-10001}:${HOST_GID:-10001}` with supplementary group `10001`
   (automatically exported by `./pacs.sh`). All five containers drop all Linux
   capabilities (`cap_drop: [ALL]`), set `no-new-privileges:true`, mount
-  `read_only: true` root filesystems with `nosuid,nodev` `/tmp` tmpfs, and
+  `read_only: true` root filesystems with `nosuid,nodev,noexec` `/tmp` tmpfs, and
   enforce memory/CPU limits. In `Dockerfile`, `/etc/dcmtk` templates stay
   `root:root` (`0755`/`0644`) and `/usr/bin/dcmqrscp` symlinks to the patched
   `/usr/local/bin/dcmqrscp`.
@@ -88,13 +88,17 @@ For any deployment beyond an isolated test network, also apply:
   VLAN. DICOM is not encrypted by default.
 - **TLS**: The image includes DCMTK 3.6.9 with OpenSSL. Enable
   `docker-compose.tls.yml` for incoming mTLS associations (`+tls` / `+cf` / `-rc`
-  with X.509 v3 SAN/KU/EKU certificates synchronized via `flock`, keeping
-  `0600` CA/server keys isolated in `tls-certs` and only `tls-client-certs`
-  with a `0640` client key mounted into `test-client`) across `pacs-server`,
-  `pacs-server-2`, and `storescp-receiver`. Replace the generated test
-  CA/certificates for production. Outgoing C-MOVE sub-associations, `movescu`,
-  and `wlmscpfs` remain cleartext in DCMTK 3.6.9. Protect those paths with
-  network isolation or a separately managed secure tunnel.
+  with X.509 v3 SAN/KU/EKU certificates synchronized via `flock`; the ephemeral
+  CA private key is destroyed immediately after signing and never persisted to
+  `tls-certs` or `tls-client-certs`, `0600` `server-key.pem` stays in `tls-certs`,
+  and `test-client` mounts only `tls-client-certs` with a `0640` client key).
+  `scripts/gen-certs.sh` regenerates certificates automatically if near expiry,
+  on `TLS_SERVER_SAN` changes, or if legacy `ca-key.pem` is detected. Stacking
+  `-f docker-compose.yml -f docker-compose.restricted.yml -f docker-compose.tls.yml`
+  combines mTLS with the restricted Calling AE whitelist cleanly. Replace the
+  generated test CA/certificates for production. Outgoing C-MOVE
+  sub-associations, `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9.
+  Protect those paths with network isolation or a separately managed secure tunnel.
 - **Audit logging**: Set `LOG_LEVEL=info` (or `debug` during incident
   triage) and forward `dcmqrscp` logs to a central log store. Alert on
   rejected associations.
