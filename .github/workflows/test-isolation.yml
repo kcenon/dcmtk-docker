@@ -667,6 +667,16 @@ jobs:
       - name: Run test-restricted-mode.sh against the restricted overlay
         if: needs.changes.outputs.runtime == 'true'
         run: docker compose exec -T test-client /tests/test-restricted-mode.sh
+      - name: Verify preserved start_period and pacs.sh echo routing under restricted overlay
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          pacs_cid=$(docker compose ps -q pacs-server)
+          sp=$(docker inspect -f '{{json .Config.Healthcheck.StartPeriod}}' "$pacs_cid")
+          hc_test=$(docker inspect -f '{{json .Config.Healthcheck.Test}}' "$pacs_cid")
+          test "$sp" = "180000000000"
+          grep -q '/usr/local/bin/healthcheck-pacs.sh' <<<"$hc_test"
+          ./pacs.sh echo
+          ./pacs.sh echo localhost 11113
       - name: Verify wait-for-pacs.sh succeeds under restricted Calling AE whitelist
         if: needs.changes.outputs.runtime == 'true'
         run: docker compose exec -T test-client /usr/local/bin/wait-for-pacs.sh pacs-server "${DICOM_PORT:-11112}" DCMTK_PACS 5 1
@@ -802,9 +812,33 @@ jobs:
             comb exec -T "$svc" sh -c 'test ! -e /dicom/certs/ca-key.pem && test ! -e /dicom/client-certs/ca-key.pem'
           done
           comb exec -T test-client sh -c 'test ! -e /dicom/certs/ca-key.pem && test ! -e /dicom/certs/server-key.pem'
+      - name: Verify reversed TLS + restricted overlay order
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml -f docker-compose.tls.yml down -v --remove-orphans
+          cp env.default .env
+          rev() { docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.tls.yml -f docker-compose.restricted.yml "$@"; }
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" rev up -d --no-build --wait --wait-timeout 120
+          pacs_cid=$(rev ps -q pacs-server)
+          sp=$(docker inspect -f '{{json .Config.Healthcheck.StartPeriod}}' "$pacs_cid")
+          hc_test=$(docker inspect -f '{{json .Config.Healthcheck.Test}}' "$pacs_cid")
+          test "$sp" = "180000000000"
+          grep -q '/usr/local/bin/healthcheck-pacs.sh' <<<"$hc_test"
+          rev exec -T test-client /tests/test-tls.sh
+          for target in "pacs-server:${PACS1_AE_TITLE:-DCMTK_PACS}" "pacs-server-2:${PACS2_AE_TITLE:-DCMTK_PAC2}"; do
+            host="${target%%:*}"; ae="${target#*:}"
+            rc=0
+            out=$(rev exec -T test-client echoscu -to 5 \
+              +tls /dicom/certs/client-key.pem /dicom/certs/client-cert.pem \
+              +cf /dicom/certs/ca-cert.pem -rc \
+              -aet ROGUE_SCU -aec "$ae" "$host" "${DICOM_PORT}" 2>&1) || rc=$?
+            echo "$out"
+            test "$rc" -ne 0
+            grep -Eqi 'Association Rejected|BadAEService|Rejected' <<<"$out"
+          done
       - name: Tear down stack
         if: needs.changes.outputs.runtime == 'true' && always()
-        run: docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml -f docker-compose.tls.yml down -v --remove-orphans
+        run: docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.tls.yml -f docker-compose.restricted.yml down -v --remove-orphans
 
   test-tls-runtime:
     name: independent storescp TLS runtime

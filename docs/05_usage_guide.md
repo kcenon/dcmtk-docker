@@ -623,18 +623,24 @@ docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build --w
 docker compose -f docker-compose.yml -f docker-compose.tls.yml \
     exec test-client /tests/test-tls.sh
 
-# Combine Calling-AE whitelist enforcement with mTLS cleanly:
+# Combine Calling-AE whitelist enforcement with mTLS cleanly (in either -f order):
 docker compose -f docker-compose.yml -f docker-compose.restricted.yml -f docker-compose.tls.yml \
     up -d --build --wait
 ```
 
 When `TLS_ENABLED=true`, the entrypoint checks `dcmqrscp --help` for
 `--enable-tls` and refuses to start if TLS support is missing. It never
-falls back to plaintext. PACS TLS healthchecks probe mTLS directly via
-`openssl s_client -verify_return_error` using the configured `DICOM_PORT` and
-client certificate (preserving `start_period: 180s` on `pacs-server`), avoiding
-`HEALTHCHECK` Calling-AE conflicts when stacked with
-`docker-compose.restricted.yml`. CI also runs the overlay on port 12012.
+falls back to plaintext. PACS healthchecks run
+`/usr/local/bin/healthcheck-pacs.sh`, which adapts automatically across
+permissive (`echoscu`), restricted cleartext (`nc -z`), and mTLS
+(`openssl s_client -verify_return_error` with `-verify_hostname localhost` /
+`-verify_ip 127.0.0.1`) modes while preserving `start_period: 180s` on
+`pacs-server` — avoiding `HEALTHCHECK` Calling-AE conflicts and overlay-order
+regressions when stacked with `docker-compose.restricted.yml`. Similarly,
+`./pacs.sh echo` automatically routes primary and secondary PACS checks
+through `test-client` when the restricted overlay is active (even if host
+`echoscu` is installed) so `dcmqrscp`'s HostTable PTR check succeeds. CI also
+runs the overlay on port 12012.
 
 ```bash
 # Inside test-client under the overlay:

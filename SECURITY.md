@@ -49,10 +49,14 @@ deployments without external network controls:
   `storescp-receiver`. `ca-key.pem` is generated ephemerally during signing and
   deleted immediately (never persisted to any runtime volume),
   `server-key.pem` (`0600`) stays isolated in `tls-certs`, and `test-client`
-  mounts only `tls-client-certs` (`ca-cert.pem` and `0640` client keypair).
-  `docker-compose.restricted.yml` and `docker-compose.tls.yml` can be stacked
-  cleanly to enforce both Calling AE whitelisting and mTLS. Outgoing C-MOVE
-  sub-associations, `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9.
+  mounts only `tls-client-certs` (`ca-cert.pem` and `0640` client keypair);
+  SCPs mount `tls-client-certs` so `gen-certs.sh` can initialize client
+  credentials and `healthcheck-pacs.sh` can self-probe with `-verify_return_error`
+  plus `-verify_hostname` / `-verify_ip`. `docker-compose.restricted.yml` and
+  `docker-compose.tls.yml` stack in either `-f` order via `healthcheck-pacs.sh`
+  without downgrading mTLS healthchecks or losing `pacs-server`'s `180s`
+  `start_period`. Outgoing C-MOVE sub-associations, `movescu`, and `wlmscpfs`
+  remain cleartext in DCMTK 3.6.9.
 - **Supply chain & vulnerability scanning**: base image pinned by SHA256 digest,
   all GitHub Actions and `doc-audit.yml` Python dependencies pinned by
   cryptographic hashes/40-character commit SHAs, `release-image.yml` and weekly

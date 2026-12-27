@@ -155,6 +155,20 @@ TLS_SERVER_SAN="DNS:custom-pacs,DNS:localhost,IP:127.0.0.1" \
 san_out=$(openssl x509 -in "${lc_dir}/srv/server-cert.pem" -noout -ext subjectAltName)
 grep -q 'DNS:custom-pacs' <<<"${san_out}"
 test ! -e "${lc_dir}/srv/ca-key.pem"
+
+# IP-only TLS_SERVER_SAN must generate cleanly and remain idempotent on re-run.
+TLS_SERVER_SAN="IP:127.0.0.1" \
+    /usr/local/bin/gen-certs.sh "${lc_dir}/srv" "${lc_dir}/cli" >"${lc_dir}/run5.log" 2>&1
+ip_san_out=$(openssl x509 -in "${lc_dir}/srv/server-cert.pem" -noout -ext subjectAltName)
+grep -q 'IP Address:127\.0\.0\.1' <<<"${ip_san_out}"
+test ! -e "${lc_dir}/srv/ca-key.pem"
+ip_serial1=$(openssl x509 -in "${lc_dir}/srv/server-cert.pem" -noout -serial)
+
+TLS_SERVER_SAN="IP:127.0.0.1" \
+    /usr/local/bin/gen-certs.sh "${lc_dir}/srv" "${lc_dir}/cli" >"${lc_dir}/run6.log" 2>&1
+grep -q 'skipping\.' "${lc_dir}/run6.log"
+ip_serial2=$(openssl x509 -in "${lc_dir}/srv/server-cert.pem" -noout -serial)
+[ "${ip_serial1}" = "${ip_serial2}" ]
 TEST_TOTAL=$((TEST_TOTAL + 1)); TEST_PASSED=$((TEST_PASSED + 1))
 print_pass 'TLS runtime: ephemeral CA key, split-dir isolation, and SAN-drift regeneration verified'
 print_summary 'TLS Runtime'

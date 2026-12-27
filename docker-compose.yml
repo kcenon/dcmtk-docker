@@ -56,10 +56,10 @@ services:
     networks:
       - dicom-net
     healthcheck:
-      test: ["CMD-SHELL", "echoscu -aec $$AE_TITLE localhost $$DICOM_PORT"]
+      test: ["CMD", "/usr/local/bin/healthcheck-pacs.sh"]
       interval: 10s
       timeout: 5s
-      retries: 3
+      retries: 6
       # dcmqrscp starts only after the test data is generated; the realistic
       # PixelData profile takes about a minute at the 1-CPU limit, and an
       # unhealthy PACS stops the test-client's depends_on. A passing probe
@@ -110,11 +110,11 @@ services:
     networks:
       - dicom-net
     healthcheck:
-      test: ["CMD-SHELL", "echoscu -aec $$AE_TITLE localhost $$DICOM_PORT"]
+      test: ["CMD", "/usr/local/bin/healthcheck-pacs.sh"]
       interval: 10s
       timeout: 5s
-      retries: 3
-      start_period: 10s
+      retries: 6
+      start_period: 15s
     restart: unless-stopped
 
   # ── Store SCP Receiver (C-MOVE destination) ────────

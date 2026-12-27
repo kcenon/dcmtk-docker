@@ -306,7 +306,7 @@ with open(os.environ['DOCKER_CALLS'], 'a') as f:
 if a[:3] == ['compose', 'ps', '-q']:
     print('container-' + a[3])
 elif a and a[0] == 'inspect':
-    fmt, cid = a[1], a[-1]
+    fmt, cid = ' '.join(a[1:-1]), a[-1]
     if 'Config.Env' in fmt:
         print('TLS_ENABLED=true' if cid == 'container-test-client' else 'ROLE=other')
     else:
@@ -379,6 +379,56 @@ elif a and a[0] == 'inspect':
                     self.run_cli(ok_suite),
                     ["compose", "exec", "-T", "test-client", "bash", script],
                 )
+
+    def test_echo_routes_restricted_pacs_through_test_client_even_with_host_echoscu(self):
+        restricted_env = dict(self.env, PATH=self._minimal_bin(with_echoscu=True))
+        fake = Path(restricted_env["PATH"].split(os.pathsep)[0]) / "docker"
+        fake.write_text("""#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+with open(os.environ['DOCKER_CALLS'], 'a') as f:
+    f.write(json.dumps(a) + '\\n')
+if a[:3] == ['compose', 'ps', '-q']:
+    print('container-' + a[3])
+elif a and a[0] == 'inspect':
+    fmt, cid = ' '.join(a[1:-1]), a[-1]
+    if 'Config.Env' in fmt:
+        if cid == 'container-pacs-server':
+            print('CONFIG_TEMPLATE=/etc/dcmtk/dcmqrscp-primary-restricted.cfg.template')
+        else:
+            print('ROLE=other')
+    elif 'config_files' in fmt:
+        print('docker-compose.yml,docker-compose.restricted.yml')
+    else:
+        print('healthy' if 'Health' in fmt else 'running')
+""")
+        fake.chmod(0o755)
+
+        for args, host, ae in (
+            ([], "pacs-server", "DCMTK_PACS"),
+            (["localhost", "11113"], "pacs-server-2", "DCMTK_PAC2"),
+        ):
+            with self.subTest(args=args):
+                (self.path / "calls.jsonl").unlink(missing_ok=True)
+                proc = subprocess.run(["bash", str(self.path / "pacs.sh"), "echo", *args],
+                                      env=restricted_env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
+                self.assertFalse(any(c and c[0] == "HOST_ECHOSCU" for c in calls))
+                exec_call = next(c for c in calls if c[:2] == ["compose", "exec"])
+                self.assertEqual(exec_call, [
+                    "compose", "exec", "-T", "test-client",
+                    "echoscu", "-aet", "TEST_SCU", "-aec", ae, host, "11112",
+                ])
+
+        (self.path / "calls.jsonl").unlink(missing_ok=True)
+        wlm_proc = subprocess.run(
+            ["bash", str(self.path / "pacs.sh"), "echo", "localhost", "11115"],
+            env=restricted_env, capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(wlm_proc.returncode, 0, wlm_proc.stdout + wlm_proc.stderr)
+        wlm_calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
+        self.assertIn(["HOST_ECHOSCU", "-aet", "TEST_SCU", "-aec", "DCMTK_WLM", "localhost", "11115"], wlm_calls)
 
 
 if __name__ == "__main__":
