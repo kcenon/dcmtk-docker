@@ -2,7 +2,7 @@
 doc_id: "DCM-GUID-001"
 doc_title: "Usage Guide"
 doc_version: "1.0.0"
-doc_date: "2026-12-21"
+doc_date: "2026-12-28"
 doc_status: "Released"
 project: "dcmtk-docker"
 category: "GUID"
@@ -681,6 +681,13 @@ To add a third PACS node, extend `docker-compose.yml`:
 pacs-server-3:
   build: .
   container_name: pacs-server-3
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777,nosuid,nodev,noexec
   environment:
     - ROLE=pacs-server
     - AE_TITLE=DCMTK_PAC3
@@ -699,11 +706,11 @@ pacs-server-3:
   networks:
     - dicom-net
   healthcheck:
-    test: ["CMD-SHELL", "echoscu -aec $$AE_TITLE localhost $$DICOM_PORT"]
+    test: ["CMD-SHELL", "/usr/local/bin/healthcheck-pacs.sh"]
     interval: 10s
     timeout: 5s
     retries: 3
-    start_period: 10s
+    start_period: 60s
 
 # Add under volumes:
 # pacs3-data:
@@ -800,6 +807,10 @@ container memory usage with `docker stats`.
 ### CI/CD Integration Examples
 
 #### GitHub Actions
+
+> **Supply-chain note:** Replace `@v4` tags on `actions/checkout` and
+> `actions/upload-artifact` with full 40-character commit SHAs in production CI
+> workflows (and pin `ref:` to a tagged `dcmtk-docker` release such as `v0.8.0`).
 
 ```yaml
 name: PACS Integration Tests
@@ -1076,7 +1087,3 @@ findscu -v -S -aet MY_APP -aec DCMTK_PACS localhost 11112 \
 # ========================================
 # RESULT: ALL TESTS PASSED
 ```
-
----
-
-*Document generated: 2026-03-19 | For: dcmtk_docker project — Docker-based PACS test environment*
