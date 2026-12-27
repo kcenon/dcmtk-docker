@@ -31,11 +31,11 @@ default, resolves paths from its own checkout, and accepts explicit file paths
 and `--root` for other checkouts or fixtures. Findings use
 `path:line: rule: message`. Violations and unreadable files return a nonzero
 status. It never uses the network.
-[Documentation Audit](../../.github/workflows/doc-audit.yml) runs the tests and
-the linter on pull requests that change `README.md`, `README.kr.md`, `CLAUDE.md`,
-`VERSION`, `docs/`, the linter, or a workflow file. `.dockerignore` keeps the
-linter and its tests out of the Docker build context, so they never reach the
-image.
+[Documentation Audit](../../.github/workflows/doc-audit.yml) runs as a required
+check on every pull request and push to `develop` and `main`, executing
+`test_readme_lint.py`, `readme_lint.py README.md README.kr.md`, SVG diagram
+linting, and full `doc_audit`. `.dockerignore` keeps the linter and its tests
+out of the Docker build context, so they never reach the image.
 
 ## Status and Release
 
@@ -84,6 +84,7 @@ supports the claim. Reviewers check that.
 ## Provenance
 
 `scripts/readme_lint.py` is a port of the kcenon/common_system README lint at
-commit `c2f4037`, with the same rules. The port checks only `README.md` and adds
-the `VERSION` check. It keeps the upstream Korean patterns, so later upstream
-fixes stay easy to carry over.
+commit `c2f4037`, with the same rules. The port defaults to `README.md` when
+invoked with no file arguments, accepts explicit file paths (such as
+`README.md README.kr.md`), and adds the `VERSION` check. It keeps the upstream
+Korean patterns, so later upstream fixes stay easy to carry over.

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+- Added the Korean usage manual (`docs/05_usage_guide.kr.md`, `DCM-GUID-008`) paired bidirectionally with `docs/05_usage_guide.md` (`DCM-GUID-001`) and registered in `docs/README.md` (`13` active documents), `README.md`, `README.kr.md`, and `docs/12_development.md`.
+- Fixed bare `/dicom/testdata/` `storescu +sd +r` examples across `docs/05_usage_guide.md`, `docs/07_dicom_operations.md`, and `docs/11_troubleshooting.md` to target `/dicom/testdata/ct /dicom/testdata/mr /dicom/testdata/cr` so non-DICOM `dicom-templates/*.dump` files never abort directory sends.
+- Added runnable `C-GET` (`getscu`) and `Modality Worklist` (`findscu -v -W`) operation sections to `docs/05_usage_guide.md` and `docs/07_dicom_operations.md`, added the 3 missing `./pacs.sh test` targets (`worklist`, `adhoc-peers`, `concurrent-store`) to `docs/08_test_suite.md`, refreshed `docs/contributing/README_POLICY.md` to match the unconditional `Documentation Audit` workflow, updated `multi-role-image-pattern{,-dark}.svg` with `+xd`/`-xd` and `pacs-storage-recovery.sh`, and extended `scripts/tests/test_governance_docs.py` with SVG preset parity, bare `storescu` guard, bilingual usage-guide parity, and internal Markdown link/anchor verification.
+
 ## [0.8.0] - 2026-12-28
 
 ### Added

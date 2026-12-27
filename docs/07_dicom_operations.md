@@ -54,10 +54,12 @@ echoscu -v -aet MY_SCU -aec DCMTK_PACS localhost 11112
 ## C-STORE (Send Images)
 
 ```bash
-# Store test data to primary PACS
+# Store generated test data to primary PACS
+# (Target ct/mr/cr directly so non-DICOM files in dicom-templates/ are skipped)
 docker compose exec test-client \
     storescu -v -aet TEST_SCU -aec DCMTK_PACS \
-    +sd +r pacs-server 11112 /dicom/testdata/
+    +sd +r pacs-server 11112 \
+    /dicom/testdata/ct /dicom/testdata/mr /dicom/testdata/cr
 
 # Store a single file
 docker compose exec test-client \
@@ -116,6 +118,53 @@ docker compose exec test-client \
 docker compose exec storescp-receiver ls -la /dicom/received/
 ```
 
+## C-GET (Direct Retrieve)
+
+C-GET returns matched instances over the requesting DICOM association, so it
+needs no HostTable destination entry or separate `storescp` listener (and works
+over mTLS when `docker-compose.tls.yml` is active).
+
+```bash
+# Retrieve a study directly into /tmp/cget-out inside test-client
+docker compose exec test-client bash -c '
+    mkdir -p /tmp/cget-out && \
+    getscu -v -S -aet TEST_SCU -aec DCMTK_PACS \
+        -od /tmp/cget-out pacs-server 11112 \
+        -k QueryRetrieveLevel=STUDY \
+        -k StudyInstanceUID="1.2.826.0.1.3680043.8.499.1.1" && \
+    ls -la /tmp/cget-out
+'
+```
+
+## Modality Worklist (MWL Query)
+
+`mwl-server` (`wlmscpfs`, AE: `DCMTK_WLM`, host port `11115`, internal port
+`11112`) serves Modality Worklist entries generated from the shared fixture
+manifest.
+
+```bash
+# Query all scheduled procedure steps (-W: Modality Worklist model)
+docker compose exec test-client \
+    findscu -v -W -aet TEST_SCU -aec DCMTK_WLM mwl-server 11112 \
+    -k "0010,0010" \
+    -k "0010,0020" \
+    -k "0040,0100[0].0008,0060" \
+    -k "0040,0100[0].0040,0001" \
+    -k "0040,0100[0].0040,0002"
+
+# Filter by Modality (CT)
+docker compose exec test-client \
+    findscu -v -W -aet TEST_SCU -aec DCMTK_WLM mwl-server 11112 \
+    -k "0010,0010" \
+    -k "0040,0100[0].0008,0060=CT"
+
+# Filter by ScheduledProcedureStepStartDate closed range (CT + MR)
+docker compose exec test-client \
+    findscu -v -W -aet TEST_SCU -aec DCMTK_WLM mwl-server 11112 \
+    -k "0010,0010" \
+    -k "0040,0100[0].0040,0002=20240101-20240228"
+```
+
 ## Interactive Shell
 
 ```bash
@@ -153,7 +202,13 @@ HostTable BEGIN
 HostTable END
 ```
 
-Then rebuild: `docker compose up -d --build pacs-server` (or register runtime peers without editing templates via `./pacs.sh add-peer` / `EXTRA_PEERS`).
+Then rebuild: `docker compose up -d --build pacs-server`.
+
+Or register an ad-hoc C-MOVE destination at runtime without editing templates:
+
+```bash
+./pacs.sh add-peer my_viewer VIEWER_AE host.docker.internal 4242
+```
 
 ## Protocol Capability Matrix and Boundaries
 

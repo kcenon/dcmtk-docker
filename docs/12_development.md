@@ -106,6 +106,7 @@ dcmtk-docker/
     ├── ARCHITECTURE.kr.md              # Active v0.8.0 architecture (Korean)
     ├── ECOSYSTEM.md                    # 14-repository kcenon ecosystem integration
     ├── 05_usage_guide.md
+    ├── 05_usage_guide.kr.md            # Korean usage manual
     ├── 06_dcmqridx_behavior.md
     ├── 07_dicom_operations.md
     ├── 08_test_suite.md
