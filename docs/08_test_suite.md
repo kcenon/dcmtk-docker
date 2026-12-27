@@ -166,19 +166,22 @@ of `pacs-server-2` while receiving probes (verifying zero orphans, `dcmftest`
 cleanliness, all 65 baseline instances preserved, and post-crash writability),
 container recreation with `GENERATE_TEST_DATA=false` (confirming
 `read_only: true` and `pacs-data` self-containment), container recreation with
-volumes retained, an idle secondary `SIGKILL`, corrupt non-zero `.dcm`
-quarantine (bad Part 10 headers + truncated bodies moved to `.corrupt/*.corrupt`),
-external non-seed study preservation (`C-FIND` + `getscu` round-trip), and live
-`OID_ROOT`/`WLM_STATION_AE` re-seeding across `pacs-server` and `mwl-server`. It
-verifies the complete instance set after recovery events (note DCMTK's
-`index.dat` itself uses file locking without a WAL; startup sweeps delete
-0-byte `.dcm` orphans and quarantine unparseable blobs into `.corrupt/`,
-whereas direct `index.dat` corruption without a `sig` rebuild requires a
-manual volume wipe). It leaves the reported test-client workspace available for
-inspection. Use a fresh project for another full run because the disjoint
-instances intentionally remain stored. This dedicated CI suite runs separately
-from `test all`, which retains the shorter functional and load-smoke sequence.
-CI enables generated PixelData for the recovery job.
+volumes retained, an idle secondary `SIGKILL`, direct corrupt `index.dat`
+auto-recovery, truncated `index.dat` + collision-safe `.corrupt` sibling
+reconciliation, corrupt non-zero `.dcm` quarantine (bad Part 10 headers +
+truncated bodies moved to `.corrupt/`), external non-seed study preservation
+(`C-FIND` + `getscu` round-trip), and live `OID_ROOT`/`WLM_STATION_AE`
+re-seeding across `pacs-server` and `mwl-server`. It verifies the complete
+instance set after recovery events (while `index.dat` itself uses file locking
+without a WAL during live writes, startup sweeps delete 0-byte `.dcm` orphans,
+quarantine unparseable blobs collision-safely into `.corrupt/`, and
+automatically rebuild corrupt, truncated, or drifted `index.dat` files on
+restart from all healthy `.dcm` objects on disk). It leaves the reported
+test-client workspace available for inspection. Use a fresh project for another
+full run because the disjoint instances intentionally remain stored. This
+dedicated CI suite runs separately from `test all`, which retains the shorter
+functional and load-smoke sequence. CI enables generated PixelData for the
+recovery job.
 
 The image rebuilds `dcmqrscp` from the matching Debian source package and
 applies `patches/atomic-store-filenames.patch` strictly with `patch --fuzz=0 -p1`

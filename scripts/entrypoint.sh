@@ -34,6 +34,17 @@ log_info()  { echo "[entrypoint] INFO:  $*"; }
 log_warn()  { echo "[entrypoint] WARN:  $*" >&2; }
 log_error() { echo "[entrypoint] ERROR: $*" >&2; }
 
+if [ -f "${SCRIPT_DIR}/pacs-storage-recovery.sh" ]; then
+    # shellcheck source=scripts/pacs-storage-recovery.sh
+    source "${SCRIPT_DIR}/pacs-storage-recovery.sh"
+elif [ -f /usr/local/bin/pacs-storage-recovery.sh ]; then
+    # shellcheck disable=SC1091
+    source /usr/local/bin/pacs-storage-recovery.sh
+else
+    log_error "pacs-storage-recovery.sh not found"
+    exit 1
+fi
+
 # Explicit presets keep command arguments separate and preserve the default.
 INCOMING_TS=()
 OUTGOING_TS=()
@@ -90,43 +101,15 @@ compute_seed_signature() {
 }
 
 # ── Role: pacs-server (dcmqrscp) ────────────────────
-quarantine_corrupt_dcm() {
-    local file="$1"
-    local reason="$2"
-    local corrupt_dir="${STORAGE_DIR}/${AE_TITLE}/.corrupt"
-    mkdir -p "${corrupt_dir}"
-    local base_name dest
-    base_name=$(basename "${file}")
-    dest="${corrupt_dir}/${base_name}.corrupt"
-    mv -f "${file}" "${dest}"
-    log_warn "Quarantined corrupt DICOM file (${reason}): ${file} -> ${dest}"
-}
-
 start_pacs_server() {
     configure_transfer_syntax
     log_info "Starting PACS server: AE_TITLE=${AE_TITLE}, PORT=${DICOM_PORT}"
 
-    # Create storage directory for this AE
-    mkdir -p "${STORAGE_DIR}/${AE_TITLE}"
+    local ae_dir="${STORAGE_DIR%/}/${AE_TITLE}"
+    mkdir -p "${ae_dir}"
 
-    # Remove 0-byte crash-orphan .dcm files left by mid-transfer kills before
-    # dcmqridx/dcmqrscp touches the database directory.
-    local orphans_removed=0 orphan_file
-    while IFS= read -r -d '' orphan_file; do
-        rm -f "${orphan_file}"
-        orphans_removed=$((orphans_removed + 1))
-    done < <(find "${STORAGE_DIR}/${AE_TITLE}" -maxdepth 1 -type f -name '*.dcm' -size 0 -print0 2>/dev/null || true)
-    if [ "${orphans_removed}" -gt 0 ]; then
-        log_warn "Removed ${orphans_removed} zero-byte crash-orphan .dcm file(s) from ${STORAGE_DIR}/${AE_TITLE}"
-    fi
-
-    # Quarantine non-zero .dcm files with invalid Part 10 headers before startup.
-    local candidate
-    while IFS= read -r -d '' candidate; do
-        if ! dcmftest "${candidate}" >/dev/null 2>&1; then
-            quarantine_corrupt_dcm "${candidate}" "failed dcmftest"
-        fi
-    done < <(find "${STORAGE_DIR}/${AE_TITLE}" -maxdepth 1 -type f -name '*.dcm' -print0 2>/dev/null || true)
+    # Single-pass O(1) sweep for 0-byte crash orphans and invalid Part 10 headers.
+    sweep_pacs_storage "${ae_dir}"
 
     # Process config template with an explicit variable allowlist.
     if [ -f "${CONFIG_TEMPLATE}" ]; then
@@ -164,14 +147,15 @@ start_pacs_server() {
     # Seed initial fixtures inside the persistent PACS volume (${STORAGE_DIR}) so
     # pacs-server keeps its root filesystem read-only (#143).
     #
-    # Indexing is gated by "${STORAGE_DIR}/${AE_TITLE}/.indexed":
+    # Indexing is gated by "${ae_dir}/.indexed":
     # - A 0-byte marker created by `touch` (e.g. wipe-pacs-storage / clean_pacs_storage)
     #   intentionally keeps storage empty without re-seeding.
     # - A matching `sig=<sha256>` marker skips redundant regeneration/indexing across restarts.
     # - Missing or mismatched `sig=` regenerates seed fixtures and re-indexes them.
+    local index_rebuilt=false
     if [ "${GENERATE_TEST_DATA}" = "true" ]; then
-        local marker="${STORAGE_DIR}/${AE_TITLE}/.indexed"
-        local seed_dir="${STORAGE_DIR}/${AE_TITLE}/seed"
+        local marker="${ae_dir}/.indexed"
+        local seed_dir="${ae_dir}/seed"
         local sig="" current_sig=""
         sig=$(compute_seed_signature)
         if [ -f "$marker" ] && [ ! -s "$marker" ]; then
@@ -181,14 +165,13 @@ start_pacs_server() {
                 current_sig=$(cat "$marker" 2>/dev/null || true)
             fi
             if [ "${current_sig}" = "${sig}" ]; then
-                log_info "Skipping dcmqridx; seed signature matches at ${marker}"
+                log_info "Skipping seed regeneration; seed signature matches at ${marker}"
             elif [ ! -x /usr/local/bin/generate-test-data.sh ]; then
                 log_info "generate-test-data.sh not found, skipping seed generation"
             else
                 if [ -n "${current_sig}" ]; then
                     log_info "Seed signature changed (${current_sig} -> ${sig}); rebuilding seed fixtures and index.dat..."
                     rm -rf "${seed_dir}"
-                    rm -f "${STORAGE_DIR}/${AE_TITLE}/index.dat"
                 fi
                 log_info "Generating synthetic seed fixtures into ${seed_dir}..."
                 /usr/local/bin/generate-test-data.sh "${seed_dir}"
@@ -199,25 +182,21 @@ start_pacs_server() {
                     exit 1
                 fi
                 log_info "Registering DICOM files with PACS database (${dcm_count} seed files)..."
-                local stored_dcm
-                while IFS= read -r -d '' stored_dcm; do
-                    if ! dcmdump -q "${stored_dcm}" >/dev/null 2>&1; then
-                        quarantine_corrupt_dcm "${stored_dcm}" "failed dcmdump"
-                    fi
-                done < <(find "${STORAGE_DIR}/${AE_TITLE}" -maxdepth 1 -type f -name '*.dcm' -print0 2>/dev/null || true)
-                if find "${STORAGE_DIR}/${AE_TITLE}" -not -path "${STORAGE_DIR}/${AE_TITLE}/.corrupt/*" -type f -name "*.dcm" -exec \
-                        dcmqridx "${STORAGE_DIR}/${AE_TITLE}" {} + >/tmp/dcmqridx.err 2>&1; then
-                    rm -f /tmp/dcmqridx.err
+                if rebuild_pacs_index "${ae_dir}" "seed registration (${dcm_count} seed files)"; then
                     printf '%s\n' "${sig}" > "$marker"
                     log_info "Indexing complete; marker signature written to ${marker}"
+                    index_rebuilt=true
                 else
-                    log_error "dcmqridx failed while indexing ${STORAGE_DIR}/${AE_TITLE}:"
-                    cat /tmp/dcmqridx.err >&2 || true
-                    rm -f /tmp/dcmqridx.err
                     exit 1
                 fi
             fi
         fi
+    fi
+
+    # Verify index.dat integrity and sync with disk on every startup path
+    # (normal restarts, secondary PACS, or post-quarantine recovery).
+    if [ "${index_rebuilt}" = false ]; then
+        reconcile_pacs_index "${ae_dir}" || exit 1
     fi
 
     # TLS requires a dcmqrscp built with OpenSSL (DCMTK 3.6.9 or later).

@@ -79,29 +79,45 @@ of `DCMTK/dcmtk`):
 ## Operational Decision
 
 Despite `dcmqridx` being effectively idempotent with respect to `index.dat`
-growth and logical entry uniqueness, the entrypoint script sweeps 0-byte
-crash-orphan `.dcm` files and invalid Part 10 objects at startup, seeds synthetic
-fixtures into `${STORAGE_DIR}/${AE_TITLE}/seed` inside `pacs-data` (keeping the
-container root filesystem read-only), and applies a signature-aware guard at
+growth and logical entry uniqueness, `scripts/pacs-storage-recovery.sh`
+(sourced by `scripts/entrypoint.sh`) performs a single-pass O(1) Perl Part 10
+startup sweep, collision-safe quarantine, and `index.dat` integrity
+reconciliation on every PACS container start, seeds synthetic fixtures into
+`${STORAGE_DIR}/${AE_TITLE}/seed` inside `pacs-data` (keeping the container
+root filesystem read-only), and applies a signature-aware guard at
 `${STORAGE_DIR}/${AE_TITLE}/.indexed`:
 
-- **Pre-startup orphan & header quarantine**: before running `dcmqridx` or
-  `dcmqrscp`, `start_pacs_server` scans `${STORAGE_DIR}/${AE_TITLE}` (depth 1),
-  deletes 0-byte `*.dcm` crash orphans, and moves any depth-1 `*.dcm` file
-  failing `dcmftest` into `${STORAGE_DIR}/${AE_TITLE}/.corrupt/*.corrupt` (with
-  non-`.dcm` suffix so re-indexing and manifest checks skip quarantined blobs).
+- **Pre-startup O(1) orphan & header sweep (`sweep_pacs_storage`)**: before
+  running `dcmqridx` or `dcmqrscp`, a single `perl` pass inspects depth-1
+  `*.dcm` files in `${STORAGE_DIR}/${AE_TITLE}`, deletes 0-byte crash orphans,
+  and quarantines non-zero depth-1 `*.dcm` files missing the 128-byte preamble
+  plus `DICM` Part 10 magic (`< 132` bytes or bad magic) into
+  `${STORAGE_DIR}/${AE_TITLE}/.corrupt/`. When a `.corrupt/<name>.corrupt`
+  file already exists, `quarantine_corrupt_dcm` writes a timestamped
+  `<name>.<epoch>.<n>.corrupt` sibling instead of overwriting prior evidence
+  (non-`.dcm` suffix ensures re-indexing and manifest checks skip quarantined
+  blobs).
 - **Signature skip**: after initial registration, `.indexed` records
   `sig=<sha256>` computed from `OID_ROOT`, `GENERATE_PIXEL_DATA`,
   `PIXEL_DATA_PROFILE`, and per-modality `{CT,MR,CR}_PIXEL_{ROWS,COLS}`
   overrides. On subsequent starts with identical settings (`cat .indexed`
-  matches `sig=<current>`), generation and `dcmqridx` are skipped.
-- **Clean rebuild & dataset quarantine on settings change**: when `sig=` changes
-  (`current_sig` is non-empty and differs from `sig`),
-  `${STORAGE_DIR}/${AE_TITLE}/seed` and `${STORAGE_DIR}/${AE_TITLE}/index.dat`
-  are removed cleanly before regenerating seed fixtures. Prior to calling
-  `dcmqridx`, remaining depth-1 `*.dcm` files are validated with `dcmdump -q`,
-  quarantining unreadable or truncated DICOM bodies into `.corrupt/*.corrupt`
-  while preserving healthy external/custom stored instances.
+  matches `sig=<current>`), seed regeneration is skipped while `index.dat`
+  verification still runs.
+- **Automatic `index.dat` reconciliation (`reconcile_pacs_index`)**: on every
+  startup where a full seed rebuild did not already rebuild `index.dat`
+  (including normal restarts of both `pacs-server` and `pacs-server-2`),
+  `reconcile_pacs_index` compares sorted disk `.dcm` paths (excluding
+  `.corrupt/`) against `dcmqridx -p "${ae_dir}"` `Filename:` records and checks
+  for `RECORDS IN THIS INDEXFILE:` plus post-quarantine state
+  (`PACS_QUARANTINED_COUNT > 0`). Any missing/zero-byte `index.dat`, corrupt
+  header, truncated record, or disk/index filename drift automatically triggers
+  `rebuild_pacs_index` (`rm -f index.dat`, `dcmdump -q` body validation on
+  depth-1 `*.dcm` with quarantine on failure, and `dcmqridx` re-indexing of all
+  healthy objects).
+- **Clean rebuild on settings change**: when `sig=` changes (`current_sig` is
+  non-empty and differs from `sig`), `${STORAGE_DIR}/${AE_TITLE}/seed` is
+  removed cleanly before regenerating seed fixtures and running
+  `rebuild_pacs_index`, preserving healthy external/custom stored instances.
 - **Fail-fast indexing**: if `generate-test-data.sh` yields zero `.dcm` files
   or `dcmqridx` exits non-zero, `entrypoint.sh` logs the captured error output
   and exits non-zero instead of leaving `.indexed` updated.
@@ -117,14 +133,16 @@ container root filesystem read-only), and applies a signature-aware guard at
 ### Rationale and recovery boundaries
 
 1. **Avoids redundant I/O** on every container restart while keeping `pacs-server`
-   decoupled from host-mounted `./data`.
-2. **Detects setting changes automatically** across `GENERATE_PIXEL_DATA`,
-   `PIXEL_DATA_PROFILE`, `OID_ROOT`, and `WLM_STATION_AE` while preserving
-   healthy external studies and honoring host-side empty wipes.
+   decoupled from host-mounted `./data` and avoiding O(N) subprocess spawns
+   during startup header sweeps.
+2. **Detects setting changes and index drift automatically** across
+   `GENERATE_PIXEL_DATA`, `PIXEL_DATA_PROFILE`, `OID_ROOT`, `WLM_STATION_AE`,
+   and unexpected `index.dat` corruption or truncation while preserving healthy
+   external studies and honoring host-side empty wipes.
 3. **Explicit, observable recovery scope** — inspecting `.indexed`, `.corrupt/`,
    and `.worklist.sig` immediately shows stored/quarantined state, while
    recognizing DCMTK's underlying boundary: `index.dat` itself uses file locking
-   without a WAL, so startup sweeps delete 0-byte `.dcm` orphans, quarantine
-   unparseable `.dcm` blobs to `.corrupt/*.corrupt`, and re-index clean objects on
-   `sig` rebuilds, whereas direct corruption of `index.dat` without a `sig`
-   rebuild requires a manual volume wipe.
+   without a WAL during live writes, so mid-write power loss can corrupt an
+   in-flight record, and startup reconciliation detects corruption, truncation,
+   or filename drift via `dcmqridx -p` and automatically rebuilds `index.dat`
+   from all healthy `.dcm` objects on disk.
