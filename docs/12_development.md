@@ -66,7 +66,8 @@ dcmtk-docker/
 │       ├── test_ci_runtime_changes.py  # Tests for CI runtime path classification
 │       ├── test_pacs_cli.py            # Tests for pacs.sh CLI forwarding
 │       ├── test_pacs_compose_files.py  # Tests for Compose overlay preservation
-│       └── test_readme_lint.py         # Behavior tests for readme_lint.py
+│       ├── test_readme_lint.py         # Behavior tests for readme_lint.py
+│       └── test_wait_for_pacs.py       # Unit tests for wait-for-pacs.sh (-aet / fail-closed TLS)
 ├── data/
 │   └── dicom-templates/                # dump2dcm reference templates
 │       ├── ct-template.dump

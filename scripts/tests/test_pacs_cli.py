@@ -343,6 +343,43 @@ elif a and a[0] == 'inspect':
         wlm_calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
         self.assertIn(["HOST_ECHOSCU", "-aet", "TEST_SCU", "-aec", "DCMTK_WLM", "localhost", "11115"], wlm_calls)
 
+    def test_test_rejects_cleartext_suites_on_tls_stack_and_allows_tls_safe_suites(self):
+        fake = self.path / "docker"
+        fake.write_text("""#!/usr/bin/env python3
+import json, os, sys
+a = sys.argv[1:]
+with open(os.environ['DOCKER_CALLS'], 'a') as f:
+    f.write(json.dumps(a) + '\\n')
+if a[:3] == ['compose', 'ps', '-q']:
+    print('container-' + a[3])
+elif a and a[0] == 'inspect':
+    fmt = a[1]
+    if 'Config.Env' in fmt:
+        print('TLS_ENABLED=true')
+    else:
+        print('healthy' if 'Health' in fmt else 'running')
+""")
+        fake.chmod(0o755)
+        for bad_suite in ("all", "find"):
+            with self.subTest(bad_suite=bad_suite):
+                (self.path / "calls.jsonl").unlink(missing_ok=True)
+                proc = subprocess.run(
+                    ["bash", str(self.path / "pacs.sh"), "test", bad_suite],
+                    env=self.env, capture_output=True, text=True, timeout=10,
+                )
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("./pacs.sh test tls", proc.stderr)
+                calls = [json.loads(line) for line in (self.path / "calls.jsonl").read_text().splitlines()]
+                self.assertFalse(any(c[:2] in (["compose", "exec"], ["compose", "restart"]) for c in calls))
+
+        for ok_suite, script in (("tls", "/tests/test-tls.sh"), ("worklist", "/tests/test-worklist.sh")):
+            with self.subTest(ok_suite=ok_suite):
+                (self.path / "calls.jsonl").unlink(missing_ok=True)
+                self.assertEqual(
+                    self.run_cli(ok_suite),
+                    ["compose", "exec", "-T", "test-client", "bash", script],
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -409,6 +409,20 @@ cmd_test() {
         exit 1
     fi
 
+    # Fail fast when cleartext-only suites are invoked against an active TLS stack.
+    local tc_env=""
+    tc_env=$(docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' "${cid}" 2>/dev/null || true)
+    if grep -qx 'TLS_ENABLED=true' <<<"${tc_env}"; then
+        case "${suite}" in
+            tls|worklist|adhoc-peers|pixeldata) ;;
+            *)
+                err "Test suite '${suite}' uses cleartext DICOM SCUs and cannot run against the TLS overlay."
+                err "Run './pacs.sh test tls' for mTLS verification, or restart without docker-compose.tls.yml for '${suite}'."
+                exit 1
+                ;;
+        esac
+    fi
+
     # Defense in depth: ensure every SCP and test-client fixture generation is
     # healthy before invoking the test entry points (issue #20, #141).
     if ! wait_for_services "${PACS_TEST_WAIT_TIMEOUT:-120}" "${ALL_SERVICES[@]}"; then

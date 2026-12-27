@@ -643,11 +643,15 @@ echoscu +tls /dicom/certs/client-key.pem /dicom/certs/client-cert.pem \
     -aet TEST_SCU -aec DCMTK_PACS pacs-server "$PACS_PORT"
 ```
 
-Use the default cleartext stack for the general suite (`./pacs.sh test all`);
-its individual SCU commands do not automatically acquire TLS flags from the
-overlay. To switch back, run `./pacs.sh down` and start again without the
-overlay. While the TLS containers exist, `./pacs.sh up`, `reset` and
-`add-peer` keep the overlay (see [Overlays and `pacs.sh`](#overlays-and-pacssh)).
+Use the default cleartext stack for the general suite (`./pacs.sh test all`).
+`./pacs.sh test` detects `TLS_ENABLED=true` on `test-client` and fails fast on
+cleartext-only suites (`all`, `echo`, `store`, `find`, `move`, `get`,
+`transfer-syntax`, `load-smoke`, `concurrent-store`, `adhoc-cmove`,
+`protocol-coverage`) with guidance to run `./pacs.sh test tls`, while permitting
+TLS-safe targets (`tls`, `worklist`, `adhoc-peers`, `pixeldata`). To switch back
+to cleartext, run `./pacs.sh down` and start again without `docker-compose.tls.yml`.
+While TLS containers exist, `./pacs.sh up`, `reset` and `add-peer` keep the
+overlay (see [Overlays and `pacs.sh`](#overlays-and-pacssh)).
 
 For a TLS check without starting the PACS, run the
 [independent storescp test](08_test_suite.md#independent-tls-runtime-check).
