@@ -32,7 +32,16 @@ TLS_ENABLED="${TLS_ENABLED:-false}"
 TLS_CERT_DIR="${TLS_CERT_DIR:-/dicom/certs}"
 
 WORK=$(mktemp -d /tmp/protocol-coverage-XXXXXX)
-trap 'rm -rf "${WORK}"' EXIT
+QUOTA_SCP_PID=""
+cleanup_protocol_coverage() {
+    if [ -n "${QUOTA_SCP_PID}" ]; then
+        kill "${QUOTA_SCP_PID}" 2>/dev/null || true
+        wait "${QUOTA_SCP_PID}" 2>/dev/null || true
+        QUOTA_SCP_PID=""
+    fi
+    rm -rf "${WORK}"
+}
+trap cleanup_protocol_coverage EXIT
 
 print_header "Deep Protocol & Capability Coverage Tests"
 
@@ -944,6 +953,190 @@ run_case_invalid_qr_level() {
     fi
 }
 
+# -- Case 15: Storage Quota Boundaries (MaxStudies FIFO + MaxBytesPerStudy) --
+run_case_storage_quota_boundaries() {
+    local d="${WORK}/case15_quota" qport="${QUOTA_TEST_PORT:-21115}" qae="QUOTA_SCP"
+    mkdir -p "${d}/db"
+
+    if ! [[ "${qport}" =~ ^[0-9]+$ ]] || [ "${qport}" -lt 1024 ] || [ "${qport}" -gt 65535 ]; then
+        record_fail "Case 15 Storage Quota: invalid QUOTA_TEST_PORT=${qport}"
+        return 1
+    fi
+    if nc -z 127.0.0.1 "${qport}" >/dev/null 2>&1; then
+        record_fail "Case 15 Storage Quota: port ${qport} is already occupied"
+        return 1
+    fi
+
+    cat >"${d}/dcmqrscp.cfg" <<EOF
+NetworkTCPPort  = ${qport}
+MaxPDUSize      = 16384
+MaxAssociations = 8
+
+HostTable BEGIN
+dummy = (DUMMY_AE, localhost, 11112)
+HostTable END
+
+VendorTable BEGIN
+"Quota Test" = dummy
+VendorTable END
+
+AETable BEGIN
+${qae} ${d}/db RW (2, 16kb) ANY
+AETable END
+EOF
+
+    /usr/local/bin/dcmqrscp --log-level info -c "${d}/dcmqrscp.cfg" "${qport}" \
+        >"${d}/scp.log" 2>&1 &
+    QUOTA_SCP_PID=$!
+
+    local ready=false
+    for _ in $(seq 1 20); do
+        kill -0 "${QUOTA_SCP_PID}" 2>/dev/null || break
+        if timeout 5 echoscu -to 2 -aet "${MY_AE}" -aec "${qae}" 127.0.0.1 "${qport}" \
+                >/dev/null 2>&1; then
+            ready=true
+            break
+        fi
+        sleep 0.2
+    done
+    if [ "${ready}" != true ]; then
+        record_fail "Case 15 Storage Quota: ephemeral dcmqrscp failed to start on 127.0.0.1:${qport}"
+        tail -n 15 "${d}/scp.log" >&2 || true
+        kill "${QUOTA_SCP_PID}" 2>/dev/null || true
+        wait "${QUOTA_SCP_PID}" 2>/dev/null || true
+        QUOTA_SCP_PID=""
+        return 1
+    fi
+
+    local i s_study s_series s_sop rc
+    for i in 1 2 3; do
+        s_study="${NS_ROOT}.15.${i}"
+        s_series="${s_study}.1"
+        s_sop="${s_series}.1"
+        write_base_dump "${d}/s${i}.dump" "1.2.840.10008.5.1.4.1.1.7" "${s_sop}" \
+            "${s_study}" "${s_series}" "QUOTA_${i}" "QUOTA^P${i}" "OT" \
+            "Quota Study ${i}" "Quota Series ${i}"
+        build_and_validate_dcm "Case 15 Study ${i}" "${d}/s${i}.dump" "${d}/s${i}.dcm" || {
+            kill "${QUOTA_SCP_PID}" 2>/dev/null || true
+            wait "${QUOTA_SCP_PID}" 2>/dev/null || true
+            QUOTA_SCP_PID=""
+            return 1
+        }
+        rc=0
+        timeout 20 storescu -v -to 5 -aet "${MY_AE}" -aec "${qae}" \
+            127.0.0.1 "${qport}" "${d}/s${i}.dcm" >"${d}/store_${i}.log" 2>&1 || rc=$?
+        if [ "${rc}" -ne 0 ] || ! grep -Eq 'Store Response.*Success' "${d}/store_${i}.log"; then
+            record_fail "Case 15 Storage Quota: small study ${i} store failed (rc=${rc})"
+            tail -n 10 "${d}/store_${i}.log" >&2 || true
+            kill "${QUOTA_SCP_PID}" 2>/dev/null || true
+            wait "${QUOTA_SCP_PID}" 2>/dev/null || true
+            QUOTA_SCP_PID=""
+            return 1
+        fi
+        # DCMTK LastRecordedDate has 1-second resolution; separate stores so FIFO order is deterministic.
+        if [ "${i}" -lt 3 ]; then
+            sleep 1.1
+        fi
+    done
+
+    local out1 rc1=0 cnt1 out_all rc_all=0 cnt_all
+    out1=$(timeout 20 findscu -v -S -to 5 -aet "${MY_AE}" -aec "${qae}" \
+        127.0.0.1 "${qport}" -k QueryRetrieveLevel=STUDY \
+        -k "StudyInstanceUID=${NS_ROOT}.15.1" 2>&1 | tr -d '\0') || rc1=$?
+    cnt1=$(count_find_responses "${out1}")
+    if [ "${rc1}" -eq 0 ] \
+       && grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${out1}" \
+       && [ "${cnt1}" -eq 0 ]; then
+        record_pass "Case 15a MaxStudies=2: oldest study 15.1 evicted by FIFO"
+    else
+        record_fail "Case 15a MaxStudies=2: expected 15.1 evicted (rc=${rc1}, count=${cnt1})"
+    fi
+
+    out_all=$(timeout 20 findscu -v -S -to 5 -aet "${MY_AE}" -aec "${qae}" \
+        127.0.0.1 "${qport}" -k QueryRetrieveLevel=STUDY \
+        -k StudyInstanceUID 2>&1 | tr -d '\0') || rc_all=$?
+    cnt_all=$(count_find_responses "${out_all}")
+    local all_rsp
+    all_rsp=$(sed -n '/Find Response:/,$p' <<<"${out_all}")
+    if [ "${rc_all}" -eq 0 ] \
+       && grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${out_all}" \
+       && [ "${cnt_all}" -eq 2 ] \
+       && grep -Fq "${NS_ROOT}.15.2" <<<"${all_rsp}" \
+       && grep -Fq "${NS_ROOT}.15.3" <<<"${all_rsp}" \
+       && ! grep -Fq "${NS_ROOT}.15.1" <<<"${all_rsp}"; then
+        record_pass "Case 15a MaxStudies=2: retained exact 2 newest studies (15.2, 15.3)"
+    else
+        record_fail "Case 15a MaxStudies=2: unexpected retained studies (rc=${rc_all}, count=${cnt_all})"
+    fi
+
+    # 15b: Oversized instance (128x128 16-bit CT > 16kb) refused with OutOfResources (0xA700)
+    perl -e '
+        use strict; use warnings;
+        open my $fh, ">:raw", $ARGV[0] or die $!;
+        print {$fh} (pack("v", 1024) x (128 * 128));
+        close $fh or die $!;
+    ' "${d}/big.bin"
+    local big_study="${NS_ROOT}.15.4" big_series="${NS_ROOT}.15.4.1" big_sop="${NS_ROOT}.15.4.1.1"
+    write_base_dump "${d}/big.dump" "1.2.840.10008.5.1.4.1.1.2" "${big_sop}" \
+        "${big_study}" "${big_series}" "QUOTA_BIG" "QUOTA^OVERSIZED" "CT" \
+        "Quota Oversized Study" "Oversized CT"
+    cat >>"${d}/big.dump" <<EOF
+(0028,0002) US 1
+(0028,0004) CS [MONOCHROME2]
+(0028,0010) US 128
+(0028,0011) US 128
+(0028,0100) US 16
+(0028,0101) US 12
+(0028,0102) US 11
+(0028,0103) US 0
+(7fe0,0010) OW =${d}/big.bin
+EOF
+    build_and_validate_dcm "Case 15b Oversized CT" "${d}/big.dump" "${d}/big.dcm" || {
+        kill "${QUOTA_SCP_PID}" 2>/dev/null || true
+        wait "${QUOTA_SCP_PID}" 2>/dev/null || true
+        QUOTA_SCP_PID=""
+        return 1
+    }
+
+    local big_rc=0
+    timeout 20 storescu -d -to 5 -aet "${MY_AE}" -aec "${qae}" \
+        127.0.0.1 "${qport}" "${d}/big.dcm" >"${d}/big_store.log" 2>&1 || big_rc=$?
+    if [ "${big_rc}" -ne 0 ] \
+       && ! grep -Eq 'DIMSE Status[[:space:]]*: 0x0000: Success' "${d}/big_store.log" \
+       && grep -qiE '0xa700|OutOfResources|Refused' "${d}/big_store.log"; then
+        record_pass "Case 15b MaxBytesPerStudy=16kb: oversized >16kb study refused with OutOfResources (rc=${big_rc})"
+    else
+        record_fail "Case 15b MaxBytesPerStudy=16kb: oversized study not refused cleanly (rc=${big_rc})"
+        tail -n 15 "${d}/big_store.log" >&2 || true
+    fi
+
+    local out_post rc_post=0 cnt_post post_rsp
+    out_post=$(timeout 20 findscu -v -S -to 5 -aet "${MY_AE}" -aec "${qae}" \
+        127.0.0.1 "${qport}" -k QueryRetrieveLevel=STUDY \
+        -k StudyInstanceUID 2>&1 | tr -d '\0') || rc_post=$?
+    cnt_post=$(count_find_responses "${out_post}")
+    post_rsp=$(sed -n '/Find Response:/,$p' <<<"${out_post}")
+    if [ "${rc_post}" -eq 0 ] \
+       && [ "${cnt_post}" -eq 2 ] \
+       && grep -Fq "${NS_ROOT}.15.2" <<<"${post_rsp}" \
+       && grep -Fq "${NS_ROOT}.15.3" <<<"${post_rsp}" \
+       && ! grep -Fq "${big_study}" <<<"${post_rsp}"; then
+        record_pass "Case 15b MaxBytesPerStudy=16kb: existing studies 15.2 and 15.3 preserved after refusal"
+    else
+        record_fail "Case 15b MaxBytesPerStudy=16kb: existing studies altered after refusal (rc=${rc_post}, count=${cnt_post})"
+    fi
+
+    if timeout 5 echoscu -to 2 -aet "${MY_AE}" -aec "${qae}" 127.0.0.1 "${qport}" >/dev/null 2>&1; then
+        record_pass "Case 15b Storage Quota: QUOTA_SCP remains healthy after quota refusal"
+    else
+        record_fail "Case 15b Storage Quota: QUOTA_SCP unhealthy after quota refusal"
+    fi
+
+    kill "${QUOTA_SCP_PID}" 2>/dev/null || true
+    wait "${QUOTA_SCP_PID}" 2>/dev/null || true
+    QUOTA_SCP_PID=""
+}
+
 run_case_rgb_sc
 run_case_multiframe_us
 run_case_basic_sr
@@ -958,6 +1151,7 @@ run_case_find_cancel
 run_case_unknown_sop_and_burst
 run_case_patient_root_get
 run_case_invalid_qr_level
+run_case_storage_quota_boundaries
 
 print_summary "Protocol Coverage"
 [ "${TEST_FAILED}" -eq 0 ]

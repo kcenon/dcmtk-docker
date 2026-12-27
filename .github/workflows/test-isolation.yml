@@ -892,7 +892,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        syntax: [jpeg-lossless, jpeg-ls-lossless, rle-lossless]
+        syntax: [jpeg-lossless, jpeg-ls-lossless, rle-lossless, deflated]
     env:
       DICOM_TRANSFER_SYNTAX: ${{ matrix.syntax }}
       GENERATE_PIXEL_DATA: 'true'

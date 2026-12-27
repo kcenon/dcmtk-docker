@@ -54,6 +54,7 @@ configure_transfer_syntax() {
         jpeg-lossless)    INCOMING_TS=(+xs) ;;
         jpeg-ls-lossless) INCOMING_TS=(+xt) ;;
         rle-lossless)     INCOMING_TS=(+xr) ;;
+        deflated)         INCOMING_TS=(+xd) ;;
         *) log_error "Invalid DICOM_TRANSFER_SYNTAX: ${DICOM_TRANSFER_SYNTAX}"; exit 1 ;;
     esac
     case "${DICOM_MOVE_TRANSFER_SYNTAX:-uncompressed}" in
@@ -61,6 +62,7 @@ configure_transfer_syntax() {
         jpeg-lossless)    OUTGOING_TS=(-xs) ;;
         jpeg-ls-lossless) OUTGOING_TS=(-xt) ;;
         rle-lossless)     OUTGOING_TS=(-xr) ;;
+        deflated)         OUTGOING_TS=(-xd) ;;
         *) log_error "Invalid DICOM_MOVE_TRANSFER_SYNTAX: ${DICOM_MOVE_TRANSFER_SYNTAX}"; exit 1 ;;
     esac
 
