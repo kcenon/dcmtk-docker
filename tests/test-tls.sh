@@ -122,31 +122,43 @@ else
     TEST_FAILED=$((TEST_FAILED + 1))
 fi
 
-# Test 2: X.509 v3 SAN and EKU verification on live server + client cert.
+# Test 2: X.509 v3 SAN, hostname verification, and EKU across all 3 TLS SCPs.
 TEST_TOTAL=$((TEST_TOTAL + 1))
 client_text=$(openssl x509 -in "${CERT_DIR}/client-cert.pem" -noout -text 2>&1 || true)
-sclient_rc=0
-timeout 15 openssl s_client -connect "${PACS_HOST}:${PACS_PORT}" \
-    -CAfile "${CERT_DIR}/ca-cert.pem" \
-    -cert "${CERT_DIR}/client-cert.pem" \
-    -key "${CERT_DIR}/client-key.pem" \
-    -verify_return_error </dev/null >"${TLS_LOG_DIR}/s_client.log" 2>&1 || sclient_rc=$?
+san_hosts_ok=true
+for target in "${PACS_HOST}:${PACS_PORT}" "${PACS2_HOST}:${PACS2_PORT}" "${STORESCP_HOST}:${STORESCP_PORT}"; do
+    t_host="${target%%:*}"
+    t_port="${target#*:}"
+    t_log="${TLS_LOG_DIR}/s_client-${t_host}.log"
+    t_rc=0
+    timeout 15 openssl s_client -connect "${t_host}:${t_port}" \
+        -servername "${t_host}" -verify_hostname "${t_host}" \
+        -CAfile "${CERT_DIR}/ca-cert.pem" \
+        -cert "${CERT_DIR}/client-cert.pem" \
+        -key "${CERT_DIR}/client-key.pem" \
+        -verify_return_error </dev/null >"${t_log}" 2>&1 || t_rc=$?
+    if [ "${t_rc}" -ne 0 ]; then
+        cat "${t_log}"
+        san_hosts_ok=false
+    fi
+done
 sed -n '/-----BEGIN CERTIFICATE-----/,/-----END CERTIFICATE-----/p' \
-    "${TLS_LOG_DIR}/s_client.log" > "${TLS_LOG_DIR}/live-server-cert.pem"
+    "${TLS_LOG_DIR}/s_client-${PACS_HOST}.log" > "${TLS_LOG_DIR}/live-server-cert.pem"
 server_text=$(openssl x509 -in "${TLS_LOG_DIR}/live-server-cert.pem" -noout -text 2>&1 || true)
-if [ "$sclient_rc" -eq 0 ] \
+if [ "${san_hosts_ok}" = true ] \
    && grep -q 'CA:FALSE' <<<"${client_text}" \
    && grep -q 'TLS Web Client Authentication' <<<"${client_text}" \
    && grep -q 'CA:FALSE' <<<"${server_text}" \
    && grep -q 'TLS Web Server Authentication' <<<"${server_text}" \
    && grep -q 'DNS:pacs-server' <<<"${server_text}" \
+   && grep -q 'DNS:pacs-server-2' <<<"${server_text}" \
+   && grep -q 'DNS:storescp-receiver' <<<"${server_text}" \
    && grep -q 'DNS:localhost' <<<"${server_text}" \
    && grep -q 'IP Address:127.0.0.1' <<<"${server_text}"; then
-    print_pass "TLS: X.509 v3 SAN, BasicConstraints, and Server/Client EKU verified"
+    print_pass "TLS: X.509 v3 SAN, per-service hostname verification, BasicConstraints, and Server/Client EKU verified"
     TEST_PASSED=$((TEST_PASSED + 1))
 else
-    cat "${TLS_LOG_DIR}/s_client.log"
-    print_fail "TLS: X.509 v3 SAN/EKU verification failed (s_client rc=${sclient_rc})"
+    print_fail "TLS: X.509 v3 SAN/hostname/EKU verification failed across TLS SCPs"
     TEST_FAILED=$((TEST_FAILED + 1))
 fi
 
