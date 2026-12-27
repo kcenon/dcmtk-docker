@@ -1,0 +1,52 @@
+name: Verify container image hygiene
+description: Verify target architecture, non-root UID/GID, patched dcmqrscp symlink, permissions, excluded host scripts, and optional dpkg manifest
+inputs:
+  image:
+    description: Docker image reference to inspect
+    required: true
+  arch:
+    description: Expected architecture (amd64 or arm64)
+    required: true
+  manifest-output:
+    description: Optional output path for sorted dpkg package=version manifest
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Verify container image hygiene
+      shell: bash
+      env:
+        IMAGE_REF: ${{ inputs.image }}
+        ARCH: ${{ inputs.arch }}
+        MANIFEST_OUTPUT: ${{ inputs.manifest-output }}
+      run: |
+        set -euo pipefail
+        case "${ARCH}" in
+          amd64) expected_machine="x86_64" ;;
+          arm64) expected_machine="aarch64" ;;
+          *)
+            echo "ERROR: unsupported arch '${ARCH}' (expected amd64 or arm64)" >&2
+            exit 1
+            ;;
+        esac
+        docker run --rm --entrypoint sh "${IMAGE_REF}" -c '
+          set -eu
+          test "$(uname -m)" = "$1"
+          test "$(id -u)" = "10001"
+          test "$(id -g)" = "10001"
+          test "$(readlink -f /usr/bin/dcmqrscp)" = "/usr/local/bin/dcmqrscp"
+          test "$(stat -c "%u:%g" /etc/dcmtk)" = "0:0"
+          test "$(stat -c "%u:%g" /dicom)" = "10001:10001"
+          test -x /usr/local/bin/healthcheck-pacs.sh
+          test -s /usr/share/doc/dcmtk/package-version.txt
+          test ! -e /usr/local/bin/tests
+          for f in ci_runtime_changes.py readme_lint.py test-load-verdict.sh test-negative-verdicts.sh test-storage-recovery.sh; do
+            test ! -e "/usr/local/bin/${f}"
+          done
+        ' sh "${expected_machine}"
+        if [ -n "${MANIFEST_OUTPUT}" ]; then
+          docker run --rm --entrypoint dpkg-query "${IMAGE_REF}" -W \
+            "--showformat=\${Package}=\${Version}\n" | sort > "${MANIFEST_OUTPUT}"
+          test -s "${MANIFEST_OUTPUT}"
+        fi

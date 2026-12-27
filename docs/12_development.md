@@ -36,7 +36,7 @@ dcmtk-docker/
 │   ├── PULL_REQUEST_TEMPLATE.md        # PR verification checklist
 │   ├── dependabot.yml                  # Weekly GitHub Actions + Docker updates
 │   ├── ISSUE_TEMPLATE/                 # Bug report and advisory redirect config
-│   ├── actions/                        # Reusable composite actions (CI image, wait, wipe)
+│   ├── actions/                        # Reusable composite actions (CI image, image hygiene, wait, wipe)
 │   └── workflows/                      # Isolation, static-analysis, doc-audit, host-tests, security-scan, release-image CI
 ├── CLAUDE.md                           # Local repository instruction pointer
 ├── README.md                           # Entry page: status, quick start, docs links
