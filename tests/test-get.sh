@@ -17,6 +17,7 @@ TEST_DATA_DIR="${TEST_DATA_DIR:-/dicom/testdata}"
 print_header 'C-GET Retrieval Tests'
 ensure_scp_reachable 'source PACS' "$PACS_HOST" "$PACS_PORT" "$PACS_AE" "$MY_AE" || exit 1
 ensure_pacs_data "$PACS_HOST" "$PACS_PORT" "$PACS_AE" "$MY_AE" "$TEST_DATA_DIR"
+rm -rf /tmp/c-get-* 2>/dev/null || true
 WORK=$(mktemp -d /tmp/c-get-XXXXXX)
 echo "C-GET evidence: ${WORK}"
 
