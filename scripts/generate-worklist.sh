@@ -121,6 +121,8 @@ create_worklist_item "${WL_DIR}/wl_pat003_cr.wl" \
     "${MANIFEST_CR_ACCESSION}" "${MANIFEST_CR_STUDY_UID}" "${MANIFEST_CR_MODALITY}" \
     "${MANIFEST_CR_STUDY_DATE}" "${MANIFEST_CR_STUDY_DESC}"
 
-printf '%s\n' "${WL_SIG}" > "${WL_SIG_FILE}"
+TMP_WL_SIG=$(mktemp "${WL_DIR}/.worklist.sig.tmp.XXXXXX")
+printf '%s\n' "${WL_SIG}" > "${TMP_WL_SIG}"
+mv -f "${TMP_WL_SIG}" "${WL_SIG_FILE}"
 WL_COUNT=$(find "${WL_DIR}" -name '*.wl' | wc -l | tr -d ' ')
 echo "[generate-worklist] Generated ${WL_COUNT} worklist items for AE ${MANIFEST_WLM_AE_TITLE}"
