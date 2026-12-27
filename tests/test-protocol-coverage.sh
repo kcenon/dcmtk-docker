@@ -3,9 +3,10 @@ set -uo pipefail
 
 # Deep Protocol & Capability Coverage Test Suite
 # Exercises DICOM composite IODs (RGB Secondary Capture, Multi-Frame US,
-# Basic Text SR), UTF-8 SpecificCharacterSet (ISO_IR 192), Private Tags,
-# small MaxPDUSize fragmentation, negative unsupported Transfer Syntax rejection,
-# and duplicate SOP Instance UID overwrite semantics.
+# Basic Text SR, Encapsulated PDF), UTF-8 SpecificCharacterSet (ISO_IR 192),
+# Private Tags, small MaxPDUSize fragmentation, List-of-UID & DA/TM ranges,
+# C-FIND-CANCEL, negative unsupported TS / unknown SOP Class rejection,
+# duplicate SOP Instance UID overwrite semantics, and parallel bursts.
 #
 # Keep this file pure ASCII; non-ASCII UTF-8 bytes are generated at runtime
 # via perl hex escapes.
@@ -590,6 +591,246 @@ run_case_duplicate_overwrite() {
     fi
 }
 
+# -- Case 9: Encapsulated PDF Storage (1.2.840.10008.5.1.4.1.1.104.1) --------
+run_case_encapsulated_pdf() {
+    local d="${WORK}/case9_pdf" study="${NS_ROOT}.9.1" series="${NS_ROOT}.9.1.1" sop="${NS_ROOT}.9.1.1.1"
+    mkdir -p "${d}"
+
+    # Minimal valid even-length PDF payload so DICOM OB adds no trailing zero pad
+    perl -e '
+        use strict; use warnings;
+        my $pdf = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+                . "2 0 obj<</Type/Pages/Count 0>>endobj\n"
+                . "trailer<</Root 1 0 R>>\n%%EOF\n";
+        $pdf .= "\n" if (length($pdf) % 2) != 0;
+        open my $fh, ">:raw", $ARGV[0] or die $!;
+        print {$fh} $pdf;
+        close $fh or die $!;
+    ' "${d}/report.pdf"
+    local orig_sha
+    orig_sha=$(sha256sum "${d}/report.pdf" | awk '{print $1}')
+
+    cat >"${d}/in.dump" <<EOF
+(0008,0005) CS [ISO_IR 100]
+(0008,0016) UI [1.2.840.10008.5.1.4.1.1.104.1]
+(0008,0018) UI [${sop}]
+(0008,0020) DA [20250115]
+(0008,0030) TM [123000]
+(0008,0050) SH [ACC_PROTO_PDF]
+(0008,0060) CS [DOC]
+(0008,0090) PN [REFERRING^DOC]
+(0008,1030) LO [Protocol EncapsulatedPDF]
+(0008,103e) LO [PDF Report]
+(0010,0010) PN [PDF^PATIENT]
+(0010,0020) LO [PROTO_PDF]
+(0010,0030) DA [19900909]
+(0010,0040) CS [O]
+(0020,000d) UI [${study}]
+(0020,000e) UI [${series}]
+(0020,0010) SH [PROTO_PDF]
+(0020,0011) IS [1]
+(0020,0013) IS [1]
+(0042,0010) ST [Diagnostic PDF Report]
+(0042,0011) OB =${d}/report.pdf
+(0042,0012) LO [application/pdf]
+EOF
+    build_and_validate_dcm "Case 9 EncapsulatedPDF" "${d}/in.dump" "${d}/in.dcm" || return 1
+    proto_store "Case 9 EncapsulatedPDF" "${d}/in.dcm" "${d}/store.log" || return 1
+    proto_find_count "Case 9 EncapsulatedPDF" 1 SERIES "${d}/find.log" \
+        -k "StudyInstanceUID=${study}" -k "Modality=DOC" -k SeriesInstanceUID || return 1
+    proto_move_study "Case 9 EncapsulatedPDF" "${study}" "${d}/move.log" || return 1
+    proto_get_study "Case 9 EncapsulatedPDF" "${study}" "${d}/get" "${d}/get.log" || return 1
+
+    local recv_dcm recv_dump recv_sha=""
+    recv_dcm=$(find "${d}/get" -type f -name '*.dcm' -print -quit)
+    recv_dump=$(dcmdump -Un "${recv_dcm}" 2>/dev/null || true)
+    if dcm2pdf "${recv_dcm}" "${d}/out.pdf" >"${d}/dcm2pdf.log" 2>&1 && [ -s "${d}/out.pdf" ]; then
+        recv_sha=$(sha256sum "${d}/out.pdf" | awk '{print $1}')
+    fi
+    if grep -q '1\.2\.840\.10008\.5\.1\.4\.1\.1\.104\.1' <<<"${recv_dump}" \
+       && grep -Fq 'application/pdf' <<<"${recv_dump}" \
+       && [ "${recv_sha}" = "${orig_sha}" ]; then
+        record_pass "Case 9 EncapsulatedPDF: SOP class, MIME type, and PDF SHA verified"
+    else
+        record_fail "Case 9 EncapsulatedPDF: metadata or PDF payload mismatch (orig=${orig_sha}, recv=${recv_sha})"
+    fi
+}
+
+# -- Case 10: List-of-UID and DA/TM Range Matching ---------------------------
+run_case_uid_list_and_ranges() {
+    local d="${WORK}/case10_ranges"
+    mkdir -p "${d}"
+
+    # 10a: DICOM List-of-UID matching across two protocol studies
+    proto_find_count "Case 10a List-of-UID" 2 STUDY "${d}/uidlist.log" \
+        -k "StudyInstanceUID=${NS_ROOT}.1.1\\${NS_ROOT}.2.1" || return 1
+    local rsp_section
+    rsp_section=$(sed -n '/Find Response:/,$p' "${d}/uidlist.log")
+    if grep -Fq "${NS_ROOT}.1.1" <<<"${rsp_section}" \
+       && grep -Fq "${NS_ROOT}.2.1" <<<"${rsp_section}" \
+       && ! grep -Fq "${NS_ROOT}.3.1" <<<"${rsp_section}"; then
+        record_pass "Case 10a List-of-UID: exact two requested UIDs returned"
+    else
+        record_fail "Case 10a List-of-UID: unexpected UID set in C-FIND response"
+    fi
+
+    # 10b: PatientBirthDate (DA) closed range across protocol studies (Case 4=19850505, Case 9=19900909)
+    proto_find_count "Case 10b BirthDate Range" 2 STUDY "${d}/dob.log" \
+        -k "PatientID=PROTO_*" -k "PatientBirthDate=19840101-19911231" -k StudyInstanceUID || return 1
+
+    # 10c: StudyTime (TM) closed range targeting only Case 4 (121000)
+    proto_find_count "Case 10c StudyTime Range" 1 STUDY "${d}/tm.log" \
+        -k "PatientID=PROTO_*" -k "StudyTime=120500-122000" -k StudyInstanceUID || return 1
+}
+
+# -- Case 11: C-FIND-CANCEL Mid-Stream Termination ---------------------------
+run_case_find_cancel() {
+    local d="${WORK}/case11_cancel" study="${NS_ROOT}.11.1" series="${NS_ROOT}.11.1.1"
+    local tmpl_sop="${NS_ROOT}.11.1.1.1000"
+    mkdir -p "${d}/batch"
+
+    write_base_dump "${d}/template.dump" "1.2.840.10008.5.1.4.1.1.7" "${tmpl_sop}" \
+        "${study}" "${series}" "PROTO_CANCEL" "CANCEL^PATIENT" "OT" \
+        "Protocol Cancel Stream" "Cancel Series"
+    build_and_validate_dcm "Case 11 C-FIND-CANCEL template" "${d}/template.dump" "${d}/template.dcm" || return 1
+
+    perl - "${d}/template.dcm" "${d}/batch" "${tmpl_sop}" "${series}" <<'PERL'
+use strict; use warnings;
+my ($tmpl, $outdir, $old_uid, $series_uid) = @ARGV;
+open my $in, "<:raw", $tmpl or die $!;
+local $/;
+my $blob = <$in>;
+close $in or die $!;
+for my $i (1001..1250) {
+    my $new_uid = "${series_uid}.${i}";
+    die "UID length mismatch" unless length($new_uid) == length($old_uid);
+    my $copy = $blob;
+    my $n = ($copy =~ s/\Q$old_uid\E/$new_uid/g);
+    die "Expected 2 UID replacements, got $n" unless $n == 2;
+    open my $out, ">:raw", "${outdir}/inst_${i}.dcm" or die $!;
+    print {$out} $copy;
+    close $out or die $!;
+}
+PERL
+
+    local sop_check
+    sop_check=$(dcmdump -Qn +P 0008,0018 "${d}/batch/inst_1250.dcm" 2>/dev/null || true)
+    if dcmftest "${d}/batch/inst_1250.dcm" >/dev/null 2>&1 \
+       && grep -Fq "${series}.1250" <<<"${sop_check}"; then
+        record_pass "Case 11 C-FIND-CANCEL: generated 250 valid batch instances"
+    else
+        record_fail "Case 11 C-FIND-CANCEL: batch DICOM clone validation failed"
+        return 1
+    fi
+
+    local store_rc=0
+    timeout 60 storescu -aet "${MY_AE}" -aec "${PACS_AE}" \
+        "${PACS_HOST}" "${PACS_PORT}" "${d}/batch/"*.dcm >"${d}/store.log" 2>&1 || store_rc=$?
+    if [ "${store_rc}" -eq 0 ]; then
+        record_pass "Case 11 C-FIND-CANCEL: stored 250 batch instances"
+    else
+        record_fail "Case 11 C-FIND-CANCEL: batch storescu failed (rc=${store_rc})"
+        tail -n 10 "${d}/store.log" >&2 || true
+        return 1
+    fi
+
+    proto_find_count "Case 11 C-FIND-CANCEL baseline" 250 IMAGE "${d}/all.log" \
+        -k "StudyInstanceUID=${study}" -k "SeriesInstanceUID=${series}" -k SOPInstanceUID || return 1
+
+    local cancel_out cancel_rc=0 cancel_count
+    cancel_out=$(timeout 20 findscu -v -S --cancel 1 --max-pdu 4096 -to 5 \
+        -aet "${MY_AE}" -aec "${PACS_AE}" "${PACS_HOST}" "${PACS_PORT}" \
+        -k QueryRetrieveLevel=IMAGE \
+        -k "StudyInstanceUID=${study}" -k "SeriesInstanceUID=${series}" \
+        -k SOPInstanceUID -k PatientName -k PatientID \
+        -k StudyDescription -k SeriesDescription -k AccessionNumber \
+        2>&1 | tr -d '\0') || cancel_rc=$?
+    printf '%s\n' "${cancel_out}" >"${d}/cancel.log"
+    cancel_count=$(count_find_responses "${cancel_out}")
+
+    if [ "${cancel_rc}" -eq 0 ] \
+       && [ "${cancel_count}" -ge 1 ] \
+       && [ "${cancel_count}" -lt 250 ] \
+       && grep -qiE 'Final Find Response \(Cancel\)|Cancel|0xfe00' <<<"${cancel_out}"; then
+        record_pass "Case 11 C-FIND-CANCEL: stopped at ${cancel_count}/250 matches with Cancel status"
+    else
+        record_fail "Case 11 C-FIND-CANCEL: unexpected cancel behavior (rc=${cancel_rc}, count=${cancel_count}/250)"
+        tail -n 15 "${d}/cancel.log" >&2 || true
+    fi
+
+    if echoscu -aet "${MY_AE}" -aec "${PACS_AE}" -to 5 "${PACS_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
+        record_pass "Case 11 C-FIND-CANCEL: PACS stays healthy after C-CANCEL"
+    else
+        record_fail "Case 11 C-FIND-CANCEL: PACS unhealthy after C-CANCEL"
+    fi
+    proto_find_count "Case 11 C-FIND-CANCEL follow-up" 1 STUDY "${d}/followup.log" \
+        -k "PatientID=PROTO_RGB" -k StudyInstanceUID || true
+}
+
+# -- Case 12: Unknown SOP Class Rejection & 12-Association Parallel Burst ----
+run_case_unknown_sop_and_burst() {
+    local d="${WORK}/case12_sop_burst" study="${NS_ROOT}.12.1" series="${NS_ROOT}.12.1.1" sop="${NS_ROOT}.12.1.1.1"
+    mkdir -p "${d}"
+
+    write_base_dump "${d}/in.dump" "${NS_ROOT}.999.1" "${sop}" "${study}" "${series}" \
+        "PROTO_BADSOP" "BADSOP^PATIENT" "OT" "Protocol Unknown SOP" "Unknown SOP"
+    build_and_validate_dcm "Case 12a Unknown SOP" "${d}/in.dump" "${d}/in.dcm" || return 1
+
+    local rc=0
+    timeout 20 storescu -d -to 5 -aet "${MY_AE}" -aec "${PACS_AE}" \
+        "${PACS_HOST}" "${PACS_PORT}" "${d}/in.dcm" >"${d}/reject.log" 2>&1 || rc=$?
+    if [ "${rc}" -ne 0 ] \
+       && ! grep -Eq 'Store Response.*Success|DIMSE Status[[:space:]]*: 0x0000: Success' "${d}/reject.log" \
+       && grep -qiE 'Presentation Context|Abstract Syntax|Refused|Rejected|Failed' "${d}/reject.log"; then
+        record_pass "Case 12a Unknown SOP: unrecognized SOP class rejected cleanly (rc=${rc})"
+    else
+        record_fail "Case 12a Unknown SOP: unexpected negotiation result (rc=${rc})"
+        tail -n 15 "${d}/reject.log" >&2 || true
+    fi
+
+    proto_find_count "Case 12a Unknown SOP" 0 STUDY "${d}/find.log" -k "StudyInstanceUID=${study}" || true
+
+    # 12b: Run 12 concurrent associations within MAX_ASSOCIATIONS=16 (headroom for HEALTHCHECK)
+    local -a pids=()
+    local i failures=0 pid
+    for i in $(seq 1 8); do
+        echoscu -aet "${MY_AE}" -aec "${PACS_AE}" -to 10 \
+            "${PACS_HOST}" "${PACS_PORT}" >"${d}/echo_${i}.log" 2>&1 &
+        pids+=("$!")
+    done
+    for i in $(seq 1 4); do
+        findscu -S -to 10 -aet "${MY_AE}" -aec "${PACS_AE}" \
+            "${PACS_HOST}" "${PACS_PORT}" -k QueryRetrieveLevel=STUDY \
+            -k "PatientID=PROTO_RGB" -k StudyInstanceUID >"${d}/find_${i}.log" 2>&1 &
+        pids+=("$!")
+    done
+    for pid in "${pids[@]}"; do
+        if ! wait "${pid}"; then
+            failures=$((failures + 1))
+        fi
+    done
+
+    if [ "${failures}" -eq 0 ]; then
+        record_pass "Case 12b Parallel Burst: 12/12 concurrent associations succeeded"
+    else
+        record_fail "Case 12b Parallel Burst: ${failures}/12 concurrent associations failed"
+    fi
+
+    local health_ok=0
+    for _ in $(seq 1 10); do
+        if echoscu -aet "${MY_AE}" -aec "${PACS_AE}" -to 5 "${PACS_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
+            health_ok=1
+            break
+        fi
+        sleep 0.2
+    done
+    if [ "${health_ok}" -eq 1 ]; then
+        record_pass "Case 12b Post-Burst Health: PACS responds cleanly after burst"
+    else
+        record_fail "Case 12b Post-Burst Health: PACS unresponsive after parallel burst"
+    fi
+}
+
 run_case_rgb_sc
 run_case_multiframe_us
 run_case_basic_sr
@@ -598,6 +839,10 @@ run_case_private_tags
 run_case_small_pdu
 run_case_unsupported_ts
 run_case_duplicate_overwrite
+run_case_encapsulated_pdf
+run_case_uid_list_and_ranges
+run_case_find_cancel
+run_case_unknown_sop_and_burst
 
 print_summary "Protocol Coverage"
 [ "${TEST_FAILED}" -eq 0 ]

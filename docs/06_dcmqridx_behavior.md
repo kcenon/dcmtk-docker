@@ -80,25 +80,28 @@ of `DCMTK/dcmtk`):
 
 Despite `dcmqridx` being effectively idempotent with respect to `index.dat`
 growth and logical entry uniqueness, the entrypoint script sweeps 0-byte
-crash-orphan `.dcm` files at startup, seeds synthetic fixtures into
-`${STORAGE_DIR}/${AE_TITLE}/seed` inside `pacs-data` (keeping the container root
-filesystem read-only), and applies a signature-aware guard at
+crash-orphan `.dcm` files and invalid Part 10 objects at startup, seeds synthetic
+fixtures into `${STORAGE_DIR}/${AE_TITLE}/seed` inside `pacs-data` (keeping the
+container root filesystem read-only), and applies a signature-aware guard at
 `${STORAGE_DIR}/${AE_TITLE}/.indexed`:
 
-- **Pre-startup orphan sweep**: before running `dcmqridx` or `dcmqrscp`,
-  `start_pacs_server` scans `${STORAGE_DIR}/${AE_TITLE}` (depth 1) for 0-byte
-  `*.dcm` files left by killed/aborted transfers and deletes them.
+- **Pre-startup orphan & header quarantine**: before running `dcmqridx` or
+  `dcmqrscp`, `start_pacs_server` scans `${STORAGE_DIR}/${AE_TITLE}` (depth 1),
+  deletes 0-byte `*.dcm` crash orphans, and moves any depth-1 `*.dcm` file
+  failing `dcmftest` into `${STORAGE_DIR}/${AE_TITLE}/.corrupt/*.corrupt` (with
+  non-`.dcm` suffix so re-indexing and manifest checks skip quarantined blobs).
 - **Signature skip**: after initial registration, `.indexed` records
   `sig=<sha256>` computed from `OID_ROOT`, `GENERATE_PIXEL_DATA`,
   `PIXEL_DATA_PROFILE`, and per-modality `{CT,MR,CR}_PIXEL_{ROWS,COLS}`
   overrides. On subsequent starts with identical settings (`cat .indexed`
   matches `sig=<current>`), generation and `dcmqridx` are skipped.
-- **Clean rebuild on settings change**: when `sig=` changes (`current_sig` is
-  non-empty and differs from `sig`), `${STORAGE_DIR}/${AE_TITLE}/seed` and
-  `${STORAGE_DIR}/${AE_TITLE}/index.dat` are removed cleanly before regenerating
-  seed fixtures and re-indexing all remaining `.dcm` files under
-  `${STORAGE_DIR}/${AE_TITLE}`, purging stale seed entries while preserving
-  external/custom stored instances.
+- **Clean rebuild & dataset quarantine on settings change**: when `sig=` changes
+  (`current_sig` is non-empty and differs from `sig`),
+  `${STORAGE_DIR}/${AE_TITLE}/seed` and `${STORAGE_DIR}/${AE_TITLE}/index.dat`
+  are removed cleanly before regenerating seed fixtures. Prior to calling
+  `dcmqridx`, remaining depth-1 `*.dcm` files are validated with `dcmdump -q`,
+  quarantining unreadable or truncated DICOM bodies into `.corrupt/*.corrupt`
+  while preserving healthy external/custom stored instances.
 - **Fail-fast indexing**: if `generate-test-data.sh` yields zero `.dcm` files
   or `dcmqridx` exits non-zero, `entrypoint.sh` logs the captured error output
   and exits non-zero instead of leaving `.indexed` updated.
@@ -116,10 +119,12 @@ filesystem read-only), and applies a signature-aware guard at
 1. **Avoids redundant I/O** on every container restart while keeping `pacs-server`
    decoupled from host-mounted `./data`.
 2. **Detects setting changes automatically** across `GENERATE_PIXEL_DATA`,
-   `PIXEL_DATA_PROFILE`, `OID_ROOT`, and `WLM_STATION_AE` without breaking
-   host-side empty wipes.
-3. **Explicit, observable recovery scope** — inspecting `.indexed` and
-   `.worklist.sig` immediately shows stored state, while recognizing DCMTK's
-   underlying boundary: `index.dat` uses file locking without a WAL, so
-   startup sweeps recover 0-byte orphan `.dcm` files cleanly while mid-write
-   power loss into non-zero corrupt blobs remains outside automatic repair.
+   `PIXEL_DATA_PROFILE`, `OID_ROOT`, and `WLM_STATION_AE` while preserving
+   healthy external studies and honoring host-side empty wipes.
+3. **Explicit, observable recovery scope** — inspecting `.indexed`, `.corrupt/`,
+   and `.worklist.sig` immediately shows stored/quarantined state, while
+   recognizing DCMTK's underlying boundary: `index.dat` itself uses file locking
+   without a WAL, so startup sweeps delete 0-byte `.dcm` orphans, quarantine
+   unparseable `.dcm` blobs to `.corrupt/*.corrupt`, and re-index clean objects on
+   `sig` rebuilds, whereas direct corruption of `index.dat` without a `sig`
+   rebuild requires a manual volume wipe.

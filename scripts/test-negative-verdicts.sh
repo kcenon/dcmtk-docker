@@ -7,6 +7,7 @@ set -euo pipefail
 WORK=$(mktemp -d -t neg-verdict-XXXXXX)
 PROBE=""
 SUITE_COPY=""
+EMPTY_TLS_DIR=""
 
 cleanup() {
     local rc=$?
@@ -16,6 +17,9 @@ cleanup() {
     fi
     if [ -n "${SUITE_COPY}" ]; then
         docker compose exec -T test-client rm -rf "${SUITE_COPY}" >/dev/null 2>&1 || rc=1
+    fi
+    if [ -n "${EMPTY_TLS_DIR}" ]; then
+        docker compose exec -T test-client rm -rf "${EMPTY_TLS_DIR}" >/dev/null 2>&1 || rc=1
     fi
     if [ "${rc}" -eq 0 ]; then
         rm -rf "${WORK}"
@@ -171,3 +175,14 @@ expect_failure empty-suite-rejected \
     docker compose exec -T test-client bash "${SUITE_COPY}/test-all.sh"
 grep -Fq '[SKIP] C-STORE: 1 skipped' "${WORK}/empty-suite-rejected.log"
 echo "PASS: skip-only suite reported as [SKIP], not [PASS]"
+
+# 5. wait-for-pacs.sh must fail closed when TLS_ENABLED=true and certs are missing,
+# never falling back to cleartext against the live PACS.
+EMPTY_TLS_DIR=$(docker compose exec -T test-client mktemp -d /tmp/neg-empty-tls-XXXXXX)
+expect_failure wait-tls-missing-certs \
+    'ERROR: TLS_ENABLED=true but client TLS material missing' \
+    docker compose exec -T -e TLS_ENABLED=true -e "TLS_CERT_DIR=${EMPTY_TLS_DIR}" \
+    test-client /usr/local/bin/wait-for-pacs.sh \
+    "${PACS_HOST:-pacs-server}" "${DICOM_PORT:-11112}" "${PACS_AE_TITLE:-DCMTK_PACS}" 2 1
+docker compose exec -T test-client rm -rf "${EMPTY_TLS_DIR}"
+EMPTY_TLS_DIR=""

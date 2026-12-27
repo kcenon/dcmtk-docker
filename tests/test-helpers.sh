@@ -241,9 +241,36 @@ ensure_pacs_data() {
 
     if [ "${existing}" -lt "${MANIFEST_STUDY_COUNT}" ]; then
         echo "Loading test data into PACS..."
-        storescu -aet "${my_ae}" -aec "${pacs_ae}" \
-            +sd +r "${pacs_host}" "${pacs_port}" "${data_dir}/" >/dev/null 2>&1 || true
-        sleep 1
+        local mod store_dirs=()
+        for mod in ct mr cr; do
+            if [ -d "${data_dir}/${mod}" ]; then
+                store_dirs+=("${data_dir}/${mod}")
+            fi
+        done
+        if [ "${#store_dirs[@]}" -eq 0 ]; then
+            store_dirs=("${data_dir}")
+        fi
+        local store_output store_rc=0
+        store_output=$(storescu -v -aet "${my_ae}" -aec "${pacs_ae}" \
+            +sd +r "${pacs_host}" "${pacs_port}" "${store_dirs[@]}" 2>&1) || store_rc=$?
+        if [ "${store_rc}" -ne 0 ] || ! grep -Eq 'Store Response.*Success' <<<"${store_output}"; then
+            echo "ERROR: ensure_pacs_data: storescu failed (rc=${store_rc})" >&2
+            printf '%s\n' "${store_output}" | tail -n 10 >&2
+            return 1
+        fi
+        for _ in $(seq 1 10); do
+            check_output=$(findscu -v -aet "${my_ae}" -aec "${pacs_ae}" \
+                -S "${pacs_host}" "${pacs_port}" \
+                -k QueryRetrieveLevel=STUDY -k PatientName="*" -k StudyInstanceUID 2>&1 \
+                | tr -d '\0' || true)
+            existing=$(count_find_responses "${check_output}")
+            if [ "${existing}" -ge "${MANIFEST_STUDY_COUNT}" ]; then
+                return 0
+            fi
+            sleep 0.5
+        done
+        echo "ERROR: ensure_pacs_data: expected >= ${MANIFEST_STUDY_COUNT} studies after store, found ${existing}" >&2
+        return 1
     fi
 }
 

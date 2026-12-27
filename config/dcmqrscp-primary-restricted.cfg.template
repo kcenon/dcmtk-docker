@@ -13,8 +13,6 @@
 #
 # How to activate (opt-in, see docs/10_security.md "Restricted AE whitelist profile"):
 #   docker compose -f docker-compose.yml -f docker-compose.restricted.yml up -d
-#   # or:
-#   PACS_PEERS_MODE=restricted docker compose ... (when wired into a runner)
 #
 # For a production-grade example (real hostnames, TLS pointers, hardening
 # checklist) see config/dcmqrscp-production.cfg.example.

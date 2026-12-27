@@ -161,18 +161,24 @@ The host runner `bash scripts/test-storage-recovery.sh` also performs
 bidirectional PACS-to-PACS C-MOVE, three restarts, aborted mid-dataset
 C-STORE orphan-file verification (confirming zero 0-byte `.dcm` files remain),
 simulated 0-byte crash-orphan `.dcm` recovery across `SIGKILL`, graceful
-`pacs-server-2` restart under active `storescu` load, container recreation with
-`GENERATE_TEST_DATA=false` (confirming `read_only: true` and `pacs-data`
-self-containment), container recreation with volumes retained, an idle
-secondary `SIGKILL`, and live `OID_ROOT`/`WLM_STATION_AE` re-seeding across
-`pacs-server` and `mwl-server`. It verifies the complete instance set after
-each recovery event (note DCMTK's `index.dat` uses file locking without a WAL,
-so startup sweeps recover 0-byte `.dcm` orphans while non-zero torn writes on
-power loss require a manual volume wipe). It leaves the reported test-client
-workspace available for inspection. Use a fresh project for another full run
-because the disjoint instances intentionally remain stored. This dedicated CI
-suite runs separately from `test all`, which retains the shorter functional
-and load-smoke sequence. CI enables generated PixelData for the recovery job.
+`pacs-server-2` restart under active `storescu` load, active-load `SIGKILL`
+of `pacs-server-2` while receiving probes (verifying zero orphans, `dcmftest`
+cleanliness, all 65 baseline instances preserved, and post-crash writability),
+container recreation with `GENERATE_TEST_DATA=false` (confirming
+`read_only: true` and `pacs-data` self-containment), container recreation with
+volumes retained, an idle secondary `SIGKILL`, corrupt non-zero `.dcm`
+quarantine (bad Part 10 headers + truncated bodies moved to `.corrupt/*.corrupt`),
+external non-seed study preservation (`C-FIND` + `getscu` round-trip), and live
+`OID_ROOT`/`WLM_STATION_AE` re-seeding across `pacs-server` and `mwl-server`. It
+verifies the complete instance set after recovery events (note DCMTK's
+`index.dat` itself uses file locking without a WAL; startup sweeps delete
+0-byte `.dcm` orphans and quarantine unparseable blobs into `.corrupt/`,
+whereas direct `index.dat` corruption without a `sig` rebuild requires a
+manual volume wipe). It leaves the reported test-client workspace available for
+inspection. Use a fresh project for another full run because the disjoint
+instances intentionally remain stored. This dedicated CI suite runs separately
+from `test all`, which retains the shorter functional and load-smoke sequence.
+CI enables generated PixelData for the recovery job.
 
 The image rebuilds `dcmqrscp` from the matching Debian source package and
 applies `patches/atomic-store-filenames.patch` strictly with `patch --fuzz=0 -p1`
@@ -348,21 +354,27 @@ Additional CI guardrails:
 - `scripts/test-negative-verdicts.sh` injects negative mutations on a live
   stack to verify restricted-mode rejection fails against permissive `ANY`
   templates, unused-port checks fail against open ports, unknown Called AE
-  rejections fail zero-match C-FIND/MWL/C-MOVE verdicts, and `test-all.sh`
-  rejects empty `0/0/0` suites while reporting skip-only suites as `[SKIP]`.
-- `restricted-mode` runs both negative AE rejections (`tests/test-restricted-mode.sh`)
-  and positive whitelisted workflows (`test-store`, `test-find`, `test-move`,
-  `test-get`) under `docker-compose.restricted.yml`.
+  rejections fail zero-match C-FIND/MWL/C-MOVE verdicts, `test-all.sh`
+  rejects empty `0/0/0` suites while reporting skip-only suites as `[SKIP]`,
+  and `scripts/wait-for-pacs.sh` fails closed when `TLS_ENABLED=true` with
+  missing client certificates (never downgrading to cleartext).
+- `restricted-mode` runs both negative AE rejections (`tests/test-restricted-mode.sh`),
+  `wait-for-pacs.sh` Calling-AE (`-aet`) verification, and positive whitelisted
+  workflows (`test-store`, `test-find`, `test-move`, `test-get`) under
+  `docker-compose.restricted.yml`.
 
 ## Independent TLS runtime check
 
 `tests/test-tls-runtime.sh` runs a temporary `storescp +tls` on container-local
-port 21114 (`TLS_RUNTIME_PORT` can override it). It creates private test
-certificates with `gen-certs.sh`, verifies authenticated C-ECHO, verifies
+port 21114 (`TLS_RUNTIME_PORT` can override it). It creates certificates with
+an ephemeral CA via `gen-certs.sh` (verifying `ca-key.pem` never persists,
+split-dir key isolation, idempotency, legacy `ca-key.pem` purge, and
+`TLS_SERVER_SAN` regeneration), verifies authenticated C-ECHO, verifies
 C-STORE with exact SOP UID/metadata/full PixelData comparison, rejects
-plaintext, and confirms that TLS remains usable after that rejection.
-Commands are bounded by timeouts; the listener is always stopped and
-`/tmp/tls-runtime-*` evidence is retained. An occupied port fails safely.
+plaintext and untrusted client certs, and confirms that TLS remains usable
+after those rejections. Commands are bounded by timeouts; the listener is
+always stopped and `/tmp/tls-runtime-*` evidence is retained. An occupied port
+fails safely.
 
 ```bash
 docker compose run --rm --no-deps -e ROLE=custom \
@@ -412,10 +424,17 @@ isolation) tests extended DICOM protocol interoperability in disjoint
 - **Structured Report**: `BasicTextSRStorage` container/text object without
   PixelData verified end-to-end across store, SERIES `Modality=SR` query,
   C-MOVE, and C-GET.
+- **Encapsulated PDF**: `EncapsulatedPDFStorage` (`1.2.840.10008.5.1.4.1.1.104.1`)
+  with `application/pdf` payload verified across C-STORE, `Modality=DOC` query,
+  C-MOVE, C-GET, and `dcm2pdf` byte-for-byte SHA-256 verification.
 - **UTF-8 character set (`ISO_IR 192`)**: Korean Hangul and Latin umlaut strings
   preserved across `dump2dcm`, C-STORE, C-FIND, and C-GET.
 - **Private tags & PDU fragmentation**: custom private creator/data elements
   and `128x128` round-trips with `--max-pdu 4096`.
-- **Negative TS rejection & duplicate UID overwrite**: rejects compressed
-  transfer syntaxes absent from the active PACS preset and verifies
-  overwrite semantics when re-storing the same `SOPInstanceUID`.
+- **List-of-UID, DA/TM ranges & `C-FIND-CANCEL`**: `\`-delimited multi-UID
+  queries, `PatientBirthDate` / `StudyTime` closed range matching, and early
+  query cancellation via `findscu --cancel 1` (`FE00`).
+- **Negative rejections, duplicate overwrite & burst concurrency**: rejects
+  unsupported compressed transfer syntaxes and unrecognized SOP Class UIDs,
+  verifies duplicate `SOPInstanceUID` overwrite semantics, and exercises a
+  12-association concurrent `C-ECHO` + `C-FIND` burst within `MAX_ASSOCIATIONS=16`.

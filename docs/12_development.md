@@ -26,13 +26,19 @@ dcmtk-docker/
 ├── VERSION                             # Project version (single source of truth)
 ├── CHANGELOG.md                        # Release history (Keep a Changelog)
 ├── RELEASE.md                          # Release process (develop to main, tagging)
+├── SECURITY.md                         # Security policy and upstream CVE triage
+├── AGENTS.md                           # AI assistant architecture and constraint index
 ├── LICENSE                             # MIT license
 ├── .dockerignore                       # Build context exclusions
 ├── .shellcheckrc                       # ShellCheck configuration
 ├── .github/
+│   ├── CODEOWNERS                      # Mandatory ownership rules
+│   ├── PULL_REQUEST_TEMPLATE.md        # PR verification checklist
+│   ├── dependabot.yml                  # Weekly GitHub Actions + Docker updates
+│   ├── ISSUE_TEMPLATE/                 # Bug report and advisory redirect config
 │   ├── actions/                        # Reusable composite actions (CI image, wait, wipe)
-│   └── workflows/                      # Isolation, static-analysis, doc-audit, host-tests, release-image CI
-├── CLAUDE.md                           # AI assistant and maintainer context guide
+│   └── workflows/                      # Isolation, static-analysis, doc-audit, host-tests, security-scan, release-image CI
+├── CLAUDE.md                           # Local repository instruction pointer
 ├── README.md                           # Entry page: status, quick start, docs links
 ├── README.kr.md                        # Korean entry page
 ├── patches/                            # Patches applied to Debian DCMTK sources
@@ -60,7 +66,8 @@ dcmtk-docker/
 │       ├── test_ci_runtime_changes.py  # Tests for CI runtime path classification
 │       ├── test_pacs_cli.py            # Tests for pacs.sh CLI forwarding
 │       ├── test_pacs_compose_files.py  # Tests for Compose overlay preservation
-│       └── test_readme_lint.py         # Behavior tests for readme_lint.py
+│       ├── test_readme_lint.py         # Behavior tests for readme_lint.py
+│       └── test_wait_for_pacs.py       # Unit tests for wait-for-pacs.sh (-aet / fail-closed TLS)
 ├── data/
 │   └── dicom-templates/                # dump2dcm reference templates
 │       ├── ct-template.dump
@@ -90,8 +97,8 @@ dcmtk-docker/
 │   └── test-all.sh                     # Full test suite runner
 └── docs/
     ├── README.md                       # SSOT documentation registry (DCM-*)
-    ├── ARCHITECTURE.md                 # Active v0.5.0 architecture (English)
-    ├── ARCHITECTURE.kr.md              # Active v0.5.0 architecture (Korean)
+    ├── ARCHITECTURE.md                 # Active v0.6.0 architecture (English)
+    ├── ARCHITECTURE.kr.md              # Active v0.6.0 architecture (Korean)
     ├── ECOSYSTEM.md                    # 14-repository kcenon ecosystem integration
     ├── 05_usage_guide.md
     ├── 06_dcmqridx_behavior.md

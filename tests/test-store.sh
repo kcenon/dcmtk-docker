@@ -46,46 +46,56 @@ print_header "C-STORE Tests"
 echo "  Test data: ${TOTAL_FILES} files (CT:${CT_COUNT} MR:${MR_COUNT} CR:${CR_COUNT})"
 echo ""
 
+run_store_test() {
+    local description="$1"
+    shift
+    TEST_TOTAL=$((TEST_TOTAL + 1))
+
+    local rc=0 output
+    output=$("$@" 2>&1) || rc=$?
+    if [ "${rc}" -eq 0 ] && grep -Eq 'Store Response.*Success' <<<"${output}"; then
+        print_pass "C-STORE: ${description}"
+        TEST_PASSED=$((TEST_PASSED + 1))
+        return 0
+    fi
+    print_fail "C-STORE: ${description} (rc=${rc})"
+    print_verbose "${output}"
+    TEST_FAILED=$((TEST_FAILED + 1))
+    return 1
+}
+
 # ── Tests ─────────────────────────────────────────────
 
 # Test 1: Store a single CT image
 SINGLE_CT=$(find "${TEST_DATA_DIR}/ct" -name "*.dcm" 2>/dev/null | sort | head -1)
-TEST_TOTAL=$((TEST_TOTAL + 1))
 if [ -z "${SINGLE_CT}" ]; then
+    TEST_TOTAL=$((TEST_TOTAL + 1))
     print_fail "C-STORE: single CT image (no CT files found)"
     TEST_FAILED=$((TEST_FAILED + 1))
 else
-    single_rc=0
-    single_out=$(storescu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
-        "${PACS_HOST}" "${PACS_PORT}" "${SINGLE_CT}" 2>&1) || single_rc=$?
-    if [ "${single_rc}" -eq 0 ] && grep -Eq 'Store Response.*Success' <<<"${single_out}"; then
-        print_pass "C-STORE: single CT image to pacs-server"
-        TEST_PASSED=$((TEST_PASSED + 1))
-    else
-        print_fail "C-STORE: single CT image to pacs-server (rc=${single_rc})"
-        print_verbose "${single_out}"
-        TEST_FAILED=$((TEST_FAILED + 1))
-    fi
+    run_store_test "single CT image to pacs-server" \
+        storescu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
+            "${PACS_HOST}" "${PACS_PORT}" "${SINGLE_CT}" || true
 fi
 
 # Test 2: Store all CT images
-run_test "all CT images (${CT_COUNT} files) to pacs-server" "C-STORE" \
-    storescu -aet "${MY_AE}" -aec "${PACS_AE}" \
+run_store_test "all CT images (${CT_COUNT} files) to pacs-server" \
+    storescu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
         +sd +r "${PACS_HOST}" "${PACS_PORT}" "${TEST_DATA_DIR}/ct/" || true
 
 # Test 3: Store all MR images
-run_test "all MR images (${MR_COUNT} files) to pacs-server" "C-STORE" \
-    storescu -aet "${MY_AE}" -aec "${PACS_AE}" \
+run_store_test "all MR images (${MR_COUNT} files) to pacs-server" \
+    storescu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
         +sd +r "${PACS_HOST}" "${PACS_PORT}" "${TEST_DATA_DIR}/mr/" || true
 
 # Test 4: Store all CR images
-run_test "all CR images (${CR_COUNT} files) to pacs-server" "C-STORE" \
-    storescu -aet "${MY_AE}" -aec "${PACS_AE}" \
+run_store_test "all CR images (${CR_COUNT} files) to pacs-server" \
+    storescu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
         +sd +r "${PACS_HOST}" "${PACS_PORT}" "${TEST_DATA_DIR}/cr/" || true
 
 # Test 5: Store to secondary PACS
-run_test "CT images to pacs-server-2 (${PACS2_AE})" "C-STORE" \
-    storescu -aet "${MY_AE}" -aec "${PACS2_AE}" \
+run_store_test "CT images to pacs-server-2 (${PACS2_AE})" \
+    storescu -v -aet "${MY_AE}" -aec "${PACS2_AE}" \
         +sd +r "${PACS2_HOST}" "${PACS2_PORT}" "${TEST_DATA_DIR}/ct/" || true
 
 # Test 6: Verify primary PACS exact study and instance counts via C-FIND

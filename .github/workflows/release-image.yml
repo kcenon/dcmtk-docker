@@ -59,8 +59,13 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: |
+          expected_machine="x86_64"
+          if [ "${ARCH}" = "arm64" ]; then
+            expected_machine="aarch64"
+          fi
           docker run --rm --entrypoint sh "dcmtk-docker:release-${ARCH}" -c '
             set -eu
+            test "$(uname -m)" = "$1"
             test "$(id -u)" = "10001"
             test "$(id -g)" = "10001"
             test "$(readlink -f /usr/bin/dcmqrscp)" = "/usr/local/bin/dcmqrscp"
@@ -69,7 +74,7 @@ jobs:
             for f in ci_runtime_changes.py readme_lint.py test-load-verdict.sh test-negative-verdicts.sh test-storage-recovery.sh; do
               test ! -e "/usr/local/bin/${f}"
             done
-          '
+          ' sh "${expected_machine}"
       - name: Report all CRITICAL and HIGH CVEs (including unfixed)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

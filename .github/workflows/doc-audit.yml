@@ -9,6 +9,10 @@ on:
     branches: [develop, main]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -36,7 +40,13 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install dependencies
-        run: pip install pyyaml
+        run: |
+          cat > "$RUNNER_TEMP/doc-audit-reqs.txt" <<'EOF'
+          PyYAML==6.0.5 \
+            --hash=sha256:16aa9de7f6e3f71936a4bd131b00fe968a35c5964ae7a2af6395c69686860426 \
+            --hash=sha256:0a4ff1cc504d5eb9d6b29df2b701379809d9a98a6d30c09a0ae135feb9b3b5f4
+          EOF
+          python3 -m pip install --require-hashes --no-deps -r "$RUNNER_TEMP/doc-audit-reqs.txt"
       - name: Test and lint READMEs
         working-directory: target
         run: |
