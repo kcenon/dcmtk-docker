@@ -79,15 +79,19 @@ Container and CI security defaults applied in this repository:
 - **Supply chain & vulnerability scanning**: `Dockerfile` pins
   `debian:trixie-slim` by digest and applies apt upgrades; repository GitHub
   Actions policy restricts external actions to `allowed_actions: selected` plus
-  `sha_pinning_required: true` (enforced via `.github/workflows/static-analysis.yml`),
+  `sha_pinning_required: true` (enforced via `.github/workflows/static-analysis.yml`
+  alongside composite-action ShellCheck),
   `doc-audit.yml` hash-pins Python dependencies (`--require-hashes`),
   `.github/actions/verify-image-hygiene` checks non-root UID/GID, symlinks,
   excluded host scripts, and `dpkg-manifest-<arch>.txt`, native `amd64` +
-  `arm64` Trivy `CRITICAL`/`HIGH` scans (visibility + fixable gates) upload
-  SPDX SBOMs and publish SARIF findings to GitHub Code Scanning across `main`
-  pushes, release tags, and weekly `security-scan.yml` runs, `test-isolation.yml`
-  executes runtime tests on both `amd64` and `arm64`, and tagged releases publish
-  signed provenance and per-arch SPDX SBOM attestations. See
+  `arm64` Trivy `CRITICAL`/`HIGH` scans (visibility + fixable gates across PR
+  CI, `main` pushes, release tags, and weekly `security-scan.yml`) upload SPDX
+  SBOMs and publish `CRITICAL,HIGH`-filtered SARIF findings
+  (`limit-severities-for-sarif: true`) to GitHub Code Scanning, `release-image.yml`
+  gates `v*` tag pushes via `verify-tag` (`VERSION`/`CHANGELOG.md`/`origin/main`
+  ancestry, paired with the immutable `Protect release tags` ruleset), and tagged
+  releases publish signed provenance and per-arch SPDX SBOM attestations via
+  `actions/attest`. See
   [SECURITY.md](../SECURITY.md#upstream-unfixed-cve-triage) for unfixed
   upstream CVE triage policy.
 
