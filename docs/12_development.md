@@ -102,8 +102,8 @@ dcmtk-docker/
 │   └── test-all.sh                     # Full test suite runner
 └── docs/
     ├── README.md                       # SSOT documentation registry (DCM-*)
-    ├── ARCHITECTURE.md                 # Active v0.8.0 architecture (English)
-    ├── ARCHITECTURE.kr.md              # Active v0.8.0 architecture (Korean)
+    ├── ARCHITECTURE.md                 # Active v0.8.1 architecture (English)
+    ├── ARCHITECTURE.kr.md              # Active v0.8.1 architecture (Korean)
     ├── ECOSYSTEM.md                    # 14-repository kcenon ecosystem integration
     ├── 05_usage_guide.md
     ├── 05_usage_guide.kr.md            # Korean usage manual

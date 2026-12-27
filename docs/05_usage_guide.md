@@ -895,7 +895,7 @@ container memory usage with `docker stats`.
 
 > **Supply-chain note:** Replace `@v4` tags on `actions/checkout` and
 > `actions/upload-artifact` with full 40-character commit SHAs in production CI
-> workflows (and pin `ref:` to a tagged `dcmtk-docker` release such as `v0.8.0`).
+> workflows (and pin `ref:` to a tagged `dcmtk-docker` release such as `v0.8.1`).
 
 ```yaml
 name: PACS Integration Tests
@@ -909,6 +909,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: kcenon/dcmtk-docker
+          ref: v0.8.1
           path: dcmtk-docker
 
       - name: Start PACS environment

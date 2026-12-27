@@ -544,7 +544,7 @@ bash scripts/test-storage-recovery.sh
 
 ### 7.5 CI/CD 파이프라인 연동
 
-> **공급망 권장사항:** 외부 워크플로에 도입할 때는 `actions/checkout`과 `actions/upload-artifact`를 태그 대신 전체 40자 커밋 SHA로 고정하고, `dcmtk-docker` `ref:` 역시 태그된 릴리스(예: `v0.8.0`)로 핀닝하세요.
+> **공급망 권장사항:** 외부 워크플로에 도입할 때는 `actions/checkout`과 `actions/upload-artifact`를 태그 대신 전체 40자 커밋 SHA로 고정하고, `dcmtk-docker` `ref:` 역시 태그된 릴리스(예: `v0.8.1`)로 핀닝하세요.
 
 ```yaml
 name: PACS Integration Tests
@@ -558,7 +558,7 @@ jobs:
       - uses: actions/checkout@<40-char-commit-sha>
         with:
           repository: kcenon/dcmtk-docker
-          ref: v0.8.0
+          ref: v0.8.1
           path: dcmtk-docker
 
       - name: Start PACS environment

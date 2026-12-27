@@ -124,6 +124,14 @@ class GovernanceDocsTests(unittest.TestCase):
             svg_text = (REPO_ROOT / svg_rel).read_text(encoding="utf-8")
             self.assertIn(expected, svg_text, f"{svg_rel} missing {expected}")
 
+        for usage_rel in ("docs/05_usage_guide.md", "docs/05_usage_guide.kr.md"):
+            usage_text = (REPO_ROOT / usage_rel).read_text(encoding="utf-8")
+            self.assertIn(
+                f"ref: {tag}",
+                usage_text,
+                f"{usage_rel} missing CI example pin ref: {tag}",
+            )
+
     def test_docs_registry_and_frontmatter(self) -> None:
         index_path = REPO_ROOT / "docs/README.md"
         index_text = index_path.read_text(encoding="utf-8")
