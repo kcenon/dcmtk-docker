@@ -77,13 +77,17 @@ Container and CI security defaults applied in this repository:
   (`EXTRA_PEERS_ALLOW_INBOUND=false`), and container startup enforces
   `EXTRA_PEERS_STRICT=true`.
 - **Supply chain & vulnerability scanning**: `Dockerfile` pins
-  `debian:trixie-slim` by digest and applies apt upgrades; CI workflows pin
-  external Actions by 40-character commit SHA (and hash-pin `doc-audit.yml`
-  Python dependencies), run native `amd64` + `arm64` Trivy `CRITICAL`/`HIGH`
-  scans (visibility + fixable gates) with SPDX SBOMs, upload weekly SARIF
-  results to GitHub Code Scanning via `security-scan.yml`, execute native
-  `arm64` runtime smoke tests alongside `amd64`, and publish signed
-  provenance/SBOM attestations on release tags. See
+  `debian:trixie-slim` by digest and applies apt upgrades; repository GitHub
+  Actions policy restricts external actions to `allowed_actions: selected` plus
+  `sha_pinning_required: true` (enforced via `.github/workflows/static-analysis.yml`),
+  `doc-audit.yml` hash-pins Python dependencies (`--require-hashes`),
+  `.github/actions/verify-image-hygiene` checks non-root UID/GID, symlinks,
+  excluded host scripts, and `dpkg-manifest-<arch>.txt`, native `amd64` +
+  `arm64` Trivy `CRITICAL`/`HIGH` scans (visibility + fixable gates) upload
+  SPDX SBOMs and publish SARIF findings to GitHub Code Scanning across `main`
+  pushes, release tags, and weekly `security-scan.yml` runs, `test-isolation.yml`
+  executes runtime tests on both `amd64` and `arm64`, and tagged releases publish
+  signed provenance and per-arch SPDX SBOM attestations. See
   [SECURITY.md](../SECURITY.md#upstream-unfixed-cve-triage) for unfixed
   upstream CVE triage policy.
 

@@ -58,12 +58,18 @@ deployments without external network controls:
   `start_period`. Outgoing C-MOVE sub-associations, `movescu`, and `wlmscpfs`
   remain cleartext in DCMTK 3.6.9.
 - **Supply chain & vulnerability scanning**: base image pinned by SHA256 digest,
-  all GitHub Actions and `doc-audit.yml` Python dependencies pinned by
-  cryptographic hashes/40-character commit SHAs, `release-image.yml` and weekly
-  `security-scan.yml` scan native `amd64` + `arm64` images with Trivy,
-  `security-scan.yml` publishes SARIF findings to GitHub Code Scanning,
+  GitHub Actions repository policy restricts external actions to an explicit
+  allowlist (`allowed_actions: selected` — GitHub-owned, verified creators, and
+  pinned allowlisted actions) with `sha_pinning_required: true`, `doc-audit.yml`
+  Python dependencies are hash-pinned (`--require-hashes`), `release-image.yml`
+  and `security-scan.yml` (on `main` pushes and weekly schedule) verify
+  container hygiene via `.github/actions/verify-image-hygiene`, capture
+  `dpkg-manifest-<arch>.txt` for build auditability, scan native `amd64` +
+  `arm64` images with Trivy, and upload SARIF findings to GitHub Code Scanning.
   `test-isolation.yml` verifies runtime execution on both `amd64` and `arm64`,
-  and tagged releases publish signed build-provenance and SPDX SBOM attestations.
+  and tagged releases publish signed build-provenance (verifiable on the
+  multi-arch index) and per-arch SPDX SBOM attestations (verifiable via
+  `gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker@<arch-digest> --owner kcenon --predicate-type https://spdx.dev/Document`).
 
 ## Upstream Unfixed CVE Triage
 
