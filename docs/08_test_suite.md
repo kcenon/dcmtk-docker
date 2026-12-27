@@ -25,12 +25,15 @@ Part of the dcmtk-docker documentation; start from the [README](../README.md).
 ./pacs.sh test store    # Image archival
 ./pacs.sh test find     # Query
 ./pacs.sh test move     # Retrieval
+./pacs.sh test get      # C-GET study retrieval and exact content checks
 ./pacs.sh test pixeldata  # PixelData smoke (opt-in, see below)
-./pacs.sh test get       # C-GET study retrieval and exact content checks
+./pacs.sh test worklist   # Modality Worklist (wlmscpfs / findscu -W) queries
+./pacs.sh test adhoc-peers # Ad-hoc EXTRA_PEERS HostTable injection checks
+./pacs.sh test adhoc-cmove # Ad-hoc EXTRA_PEERS C-MOVE end-to-end (skips unless ADHOC_DEST_AE is set)
 ./pacs.sh test transfer-syntax  # Default and opt-in lossless transfer-syntax matrix
 ./pacs.sh test load-smoke # Operational load smoke (parallel C-STORE + C-FIND)
-./pacs.sh test adhoc-cmove # Ad-hoc EXTRA_PEERS C-MOVE end-to-end (skips unless ADHOC_DEST_AE is set)
-./pacs.sh test protocol-coverage # Composite IODs, UTF-8, private tags, PDU, TS rejection, duplicate UID
+./pacs.sh test concurrent-store # Parallel multi-writer C-STORE integrity (isolated stack)
+./pacs.sh test protocol-coverage # Composite IODs, UTF-8, private tags, PDU, TS rejection, duplicate UID, quotas
 ./pacs.sh test tls        # mTLS verification across TLS-capable SCPs (skips unless TLS overlay active)
 ```
 

@@ -70,10 +70,11 @@ Test data may not have been loaded into the PACS:
 # Check if test data exists
 docker compose exec test-client ls -la /dicom/testdata/ct/
 
-# Manually store test data
+# Manually store test data (target modality folders to skip dicom-templates/*.dump)
 docker compose exec test-client \
     storescu -v -aet TEST_SCU -aec DCMTK_PACS \
-    +sd +r pacs-server 11112 /dicom/testdata/
+    +sd +r pacs-server 11112 \
+    /dicom/testdata/ct /dicom/testdata/mr /dicom/testdata/cr
 
 # Verify with C-FIND
 docker compose exec test-client \
