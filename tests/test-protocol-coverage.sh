@@ -685,34 +685,76 @@ run_case_uid_list_and_ranges() {
 
 # -- Case 11: C-FIND-CANCEL Mid-Stream Termination ---------------------------
 run_case_find_cancel() {
-    local d="${WORK}/case11_cancel"
-    mkdir -p "${d}"
+    local d="${WORK}/case11_cancel" study="${NS_ROOT}.11.1" series="${NS_ROOT}.11.1.1"
+    local tmpl_sop="${NS_ROOT}.11.1.1.1000"
+    mkdir -p "${d}/batch"
 
-    local total_out total_rc=0 total_proto
-    total_out=$(timeout 30 findscu -v -S -to 5 -aet "${MY_AE}" -aec "${PACS_AE}" \
-        "${PACS_HOST}" "${PACS_PORT}" -k QueryRetrieveLevel=STUDY \
-        -k "PatientID=PROTO_*" -k StudyInstanceUID 2>&1 | tr -d '\0') || total_rc=$?
-    printf '%s\n' "${total_out}" >"${d}/all.log"
-    total_proto=$(count_find_responses "${total_out}")
-    if [ "${total_rc}" -ne 0 ] || [ "${total_proto}" -lt 5 ]; then
-        record_fail "Case 11 C-FIND-CANCEL: baseline PROTO_* count invalid (rc=${total_rc}, count=${total_proto})"
+    write_base_dump "${d}/template.dump" "1.2.840.10008.5.1.4.1.1.7" "${tmpl_sop}" \
+        "${study}" "${series}" "PROTO_CANCEL" "CANCEL^PATIENT" "OT" \
+        "Protocol Cancel Stream" "Cancel Series"
+    build_and_validate_dcm "Case 11 C-FIND-CANCEL template" "${d}/template.dump" "${d}/template.dcm" || return 1
+
+    perl - "${d}/template.dcm" "${d}/batch" "${tmpl_sop}" "${series}" <<'PERL'
+use strict; use warnings;
+my ($tmpl, $outdir, $old_uid, $series_uid) = @ARGV;
+open my $in, "<:raw", $tmpl or die $!;
+local $/;
+my $blob = <$in>;
+close $in or die $!;
+for my $i (1001..1250) {
+    my $new_uid = "${series_uid}.${i}";
+    die "UID length mismatch" unless length($new_uid) == length($old_uid);
+    my $copy = $blob;
+    my $n = ($copy =~ s/\Q$old_uid\E/$new_uid/g);
+    die "Expected 2 UID replacements, got $n" unless $n == 2;
+    open my $out, ">:raw", "${outdir}/inst_${i}.dcm" or die $!;
+    print {$out} $copy;
+    close $out or die $!;
+}
+PERL
+
+    local sop_check
+    sop_check=$(dcmdump -Qn +P 0008,0018 "${d}/batch/inst_1250.dcm" 2>/dev/null || true)
+    if dcmftest "${d}/batch/inst_1250.dcm" >/dev/null 2>&1 \
+       && grep -Fq "${series}.1250" <<<"${sop_check}"; then
+        record_pass "Case 11 C-FIND-CANCEL: generated 250 valid batch instances"
+    else
+        record_fail "Case 11 C-FIND-CANCEL: batch DICOM clone validation failed"
         return 1
     fi
 
+    local store_rc=0
+    timeout 60 storescu -aet "${MY_AE}" -aec "${PACS_AE}" \
+        "${PACS_HOST}" "${PACS_PORT}" "${d}/batch/"*.dcm >"${d}/store.log" 2>&1 || store_rc=$?
+    if [ "${store_rc}" -eq 0 ]; then
+        record_pass "Case 11 C-FIND-CANCEL: stored 250 batch instances"
+    else
+        record_fail "Case 11 C-FIND-CANCEL: batch storescu failed (rc=${store_rc})"
+        tail -n 10 "${d}/store.log" >&2 || true
+        return 1
+    fi
+
+    proto_find_count "Case 11 C-FIND-CANCEL baseline" 250 IMAGE "${d}/all.log" \
+        -k "StudyInstanceUID=${study}" -k "SeriesInstanceUID=${series}" -k SOPInstanceUID || return 1
+
     local cancel_out cancel_rc=0 cancel_count
-    cancel_out=$(timeout 20 findscu -v -S --cancel 1 -to 5 -aet "${MY_AE}" -aec "${PACS_AE}" \
-        "${PACS_HOST}" "${PACS_PORT}" -k QueryRetrieveLevel=STUDY \
-        -k "PatientID=PROTO_*" -k StudyInstanceUID 2>&1 | tr -d '\0') || cancel_rc=$?
+    cancel_out=$(timeout 20 findscu -v -S --cancel 1 --max-pdu 4096 -to 5 \
+        -aet "${MY_AE}" -aec "${PACS_AE}" "${PACS_HOST}" "${PACS_PORT}" \
+        -k QueryRetrieveLevel=IMAGE \
+        -k "StudyInstanceUID=${study}" -k "SeriesInstanceUID=${series}" \
+        -k SOPInstanceUID -k PatientName -k PatientID \
+        -k StudyDescription -k SeriesDescription -k AccessionNumber \
+        2>&1 | tr -d '\0') || cancel_rc=$?
     printf '%s\n' "${cancel_out}" >"${d}/cancel.log"
     cancel_count=$(count_find_responses "${cancel_out}")
 
     if [ "${cancel_rc}" -eq 0 ] \
        && [ "${cancel_count}" -ge 1 ] \
-       && [ "${cancel_count}" -lt "${total_proto}" ] \
-       && grep -qiE 'Cancel|0xfe00' <<<"${cancel_out}"; then
-        record_pass "Case 11 C-FIND-CANCEL: stopped at ${cancel_count}/${total_proto} matches"
+       && [ "${cancel_count}" -lt 250 ] \
+       && grep -qiE 'Final Find Response \(Cancel\)|Cancel|0xfe00' <<<"${cancel_out}"; then
+        record_pass "Case 11 C-FIND-CANCEL: stopped at ${cancel_count}/250 matches with Cancel status"
     else
-        record_fail "Case 11 C-FIND-CANCEL: unexpected cancel behavior (rc=${cancel_rc}, count=${cancel_count}/${total_proto})"
+        record_fail "Case 11 C-FIND-CANCEL: unexpected cancel behavior (rc=${cancel_rc}, count=${cancel_count}/250)"
         tail -n 15 "${d}/cancel.log" >&2 || true
     fi
 
