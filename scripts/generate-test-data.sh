@@ -50,33 +50,50 @@ fi
 # Reuse existing output only when it is this generator's own, complete output
 # for the current settings (#138). Only ct/, mr/ and cr/ count, so a user's
 # own DICOM files elsewhere under OUTPUT_DIR do not stop generation. Each
-# folder must hold at least the manifest's instance count, and its first
-# instance must carry the SOP Instance UID (OID_ROOT) and the PixelData state
-# (absent, or present with the configured Rows and Columns) that the current
-# settings produce. Otherwise a settings change, such as GENERATE_PIXEL_DATA=true
-# after a default run, would keep the old files: `docker compose down -v` does
-# not remove the bind-mounted ./data. The check reads the files themselves
-# because a marker file in these folders would break `storescu +sd` scans.
+# folder must hold exact manifest instance counts, and every expected manifest
+# file must be non-empty and carry the SOP Instance UID (OID_ROOT) and PixelData
+# state (absent, or present with configured Rows and Columns) that the current
+# settings produce. Otherwise a settings change or partial/corrupt output
+# rewrites all managed folders cleanly.
+file_matches_settings() {
+    local path="$1" uid="$2" rows="$3" cols="$4" want have
+    [ -s "${path}" ] || return 1
+    want="(0008,0018) [${uid}]"
+    if [ "${GENERATE_PIXEL_DATA}" = "true" ]; then
+        want+=$'\n'"(0028,0010) ${rows}"$'\n'"(0028,0011) ${cols}"$'\n'"(7fe0,0010)"
+    fi
+    have=$(dcmdump -q +P 0008,0018 +P 0028,0010 +P 0028,0011 +P 7fe0,0010 \
+               "${path}" 2>/dev/null \
+           | awk '$1 == "(7fe0,0010)" { print $1; next } { print $1, $3 }') || return 1
+    [ "${have}" = "${want}" ]
+}
+
 existing_output_is_current() {
-    local mod count file uid rows cols want have
+    local mod count i
     for mod in ct mr cr; do
         case "${mod}" in
-            ct) count="${MANIFEST_CT_COUNT}"; file="ct_pat001_1.dcm"
-                uid="${MANIFEST_CT_SERIES_UID}.1"; rows="${CT_PIXEL_ROWS}"; cols="${CT_PIXEL_COLS}" ;;
-            mr) count="${MANIFEST_MR_COUNT}"; file="mr_pat002_s1_1.dcm"
-                uid="${MANIFEST_MR_T1_SERIES_UID}.1"; rows="${MR_PIXEL_ROWS}"; cols="${MR_PIXEL_COLS}" ;;
-            cr) count="${MANIFEST_CR_COUNT}"; file="cr_pat003_1.dcm"
-                uid="${MANIFEST_CR_SERIES_UID}.1"; rows="${CR_PIXEL_ROWS}"; cols="${CR_PIXEL_COLS}" ;;
+            ct) count="${MANIFEST_CT_COUNT}" ;;
+            mr) count="${MANIFEST_MR_COUNT}" ;;
+            cr) count="${MANIFEST_CR_COUNT}" ;;
         esac
-        [ "$(find "${OUTPUT_DIR}/${mod}" -maxdepth 1 -name '*.dcm' 2>/dev/null | wc -l)" -ge "${count}" ] || return 1
-        want="(0008,0018) [${uid}]"
-        if [ "${GENERATE_PIXEL_DATA}" = "true" ]; then
-            want+=$'\n'"(0028,0010) ${rows}"$'\n'"(0028,0011) ${cols}"$'\n'"(7fe0,0010)"
-        fi
-        have=$(dcmdump -q +P 0008,0018 +P 0028,0010 +P 0028,0011 +P 7fe0,0010 \
-                   "${OUTPUT_DIR}/${mod}/${file}" 2>/dev/null \
-               | awk '$1 == "(7fe0,0010)" { print $1; next } { print $1, $3 }') || return 1
-        [ "${have}" = "${want}" ] || return 1
+        [ "$(find "${OUTPUT_DIR}/${mod}" -maxdepth 1 -name '*.dcm' 2>/dev/null | wc -l)" -eq "${count}" ] || return 1
+    done
+
+    for i in $(seq 1 "${MANIFEST_CT_COUNT}"); do
+        file_matches_settings "${OUTPUT_DIR}/ct/ct_pat001_${i}.dcm" \
+            "${MANIFEST_CT_SERIES_UID}.${i}" "${CT_PIXEL_ROWS}" "${CT_PIXEL_COLS}" || return 1
+    done
+    for i in $(seq 1 "${MANIFEST_MR_T1_COUNT}"); do
+        file_matches_settings "${OUTPUT_DIR}/mr/mr_pat002_s1_${i}.dcm" \
+            "${MANIFEST_MR_T1_SERIES_UID}.${i}" "${MR_PIXEL_ROWS}" "${MR_PIXEL_COLS}" || return 1
+    done
+    for i in $(seq 1 "${MANIFEST_MR_T2_COUNT}"); do
+        file_matches_settings "${OUTPUT_DIR}/mr/mr_pat002_s2_${i}.dcm" \
+            "${MANIFEST_MR_T2_SERIES_UID}.${i}" "${MR_PIXEL_ROWS}" "${MR_PIXEL_COLS}" || return 1
+    done
+    for i in $(seq 1 "${MANIFEST_CR_COUNT}"); do
+        file_matches_settings "${OUTPUT_DIR}/cr/cr_pat003_${i}.dcm" \
+            "${MANIFEST_CR_SERIES_UID}.${i}" "${CR_PIXEL_ROWS}" "${CR_PIXEL_COLS}" || return 1
     done
 }
 
@@ -89,6 +106,7 @@ if [ -n "$(find "${OUTPUT_DIR}/ct" "${OUTPUT_DIR}/mr" "${OUTPUT_DIR}/cr" -name '
 fi
 
 mkdir -p "${OUTPUT_DIR}/ct" "${OUTPUT_DIR}/mr" "${OUTPUT_DIR}/cr"
+find "${OUTPUT_DIR}/ct" "${OUTPUT_DIR}/mr" "${OUTPUT_DIR}/cr" -maxdepth 1 -name '*.dcm' -delete 2>/dev/null || true
 
 echo "[generate-test-data] Generating synthetic DICOM files..."
 echo "[generate-test-data] OID root: ${OID_ROOT}"

@@ -38,11 +38,28 @@ mkdir -p "${WL_DIR}"
 # The lockfile is mandatory for wlmscpfs read locks; create it unconditionally.
 touch "${WL_DIR}/lockfile"
 
-# Skip regeneration if items already exist (the lockfile above is still ensured).
-if [ "$(find "${WL_DIR}" -name '*.wl' 2>/dev/null | wc -l)" -gt 0 ]; then
-    echo "[generate-worklist] Worklist already present in ${WL_DIR}, skipping."
+WL_SIG=$(printf '%s\n' \
+    "${MANIFEST_OID_ROOT}" \
+    "${MANIFEST_WLM_AE_TITLE}" \
+    "${MANIFEST_WLM_STATION_AE}" \
+    "${MANIFEST_WLM_STATION_NAME}" \
+    "${MANIFEST_WLM_PHYSICIAN}" \
+    "${MANIFEST_WLM_START_TIME}" \
+    | sha256sum | awk '{print "sig=" $1}')
+WL_SIG_FILE="${WL_DIR}/.worklist.sig"
+
+# Skip regeneration only if signature matches and all 3 worklist files exist
+# and are non-empty.
+if [ -s "${WL_SIG_FILE}" ] \
+   && [ "$(cat "${WL_SIG_FILE}" 2>/dev/null || true)" = "${WL_SIG}" ] \
+   && [ -s "${WL_DIR}/wl_pat001_ct.wl" ] \
+   && [ -s "${WL_DIR}/wl_pat002_mr.wl" ] \
+   && [ -s "${WL_DIR}/wl_pat003_cr.wl" ]; then
+    echo "[generate-worklist] Worklist already current in ${WL_DIR}, skipping."
     exit 0
 fi
+
+rm -f "${WL_DIR}"/wl_pat*.wl "${WL_SIG_FILE}"
 
 TMPD=$(mktemp -d)
 trap 'rm -rf "${TMPD}"' EXIT
@@ -104,5 +121,6 @@ create_worklist_item "${WL_DIR}/wl_pat003_cr.wl" \
     "${MANIFEST_CR_ACCESSION}" "${MANIFEST_CR_STUDY_UID}" "${MANIFEST_CR_MODALITY}" \
     "${MANIFEST_CR_STUDY_DATE}" "${MANIFEST_CR_STUDY_DESC}"
 
+printf '%s\n' "${WL_SIG}" > "${WL_SIG_FILE}"
 WL_COUNT=$(find "${WL_DIR}" -name '*.wl' | wc -l | tr -d ' ')
 echo "[generate-worklist] Generated ${WL_COUNT} worklist items for AE ${MANIFEST_WLM_AE_TITLE}"
