@@ -28,15 +28,42 @@ NS_ROOT="${MANIFEST_OID_ROOT}.70"
 print_verbose "OID_ROOT=${OID_ROOT}"
 RECEIVER_STORAGE_DIR="$(receiver_storage_dir)"
 MOVE_SETTLE_TIMEOUT="${MOVE_SETTLE_TIMEOUT:-10}"
+TLS_ENABLED="${TLS_ENABLED:-false}"
+TLS_CERT_DIR="${TLS_CERT_DIR:-/dicom/certs}"
 
 WORK=$(mktemp -d /tmp/protocol-coverage-XXXXXX)
 trap 'rm -rf "${WORK}"' EXIT
 
 print_header "Deep Protocol & Capability Coverage Tests"
 
+TLS_SCU_ARGS=()
+if [ "${TLS_ENABLED}" = "true" ]; then
+    for cert_file in client-key.pem client-cert.pem ca-cert.pem; do
+        if [ ! -s "${TLS_CERT_DIR}/${cert_file}" ]; then
+            print_fail "Protocol: TLS_ENABLED=true but missing ${TLS_CERT_DIR}/${cert_file}"
+            exit 1
+        fi
+    done
+    TLS_SCU_ARGS=(
+        +tls "${TLS_CERT_DIR}/client-key.pem" "${TLS_CERT_DIR}/client-cert.pem"
+        +cf "${TLS_CERT_DIR}/ca-cert.pem" -rc
+    )
+fi
+
+proto_ensure_reachable() {
+    local label="$1" scp_host="$2" scp_port="$3" scp_ae="$4" my_ae="$5"
+    if echoscu ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} -aet "${my_ae}" -aec "${scp_ae}" -to 5 \
+            "${scp_host}" "${scp_port}" >/dev/null 2>&1; then
+        echo "  preamble: ${label} (${scp_ae}@${scp_host}:${scp_port}) reachable"
+        return 0
+    fi
+    echo "ERROR: preamble: ${label} (${scp_ae}@${scp_host}:${scp_port}) NOT reachable" >&2
+    return 1
+}
+
 # -- Preamble: verify required SCPs are reachable ----------------------------
-ensure_scp_reachable "primary PACS" "${PACS_HOST}" "${PACS_PORT}" "${PACS_AE}" "${MY_AE}" || exit 1
-ensure_scp_reachable "storescp-receiver" "${STORESCP_HOST}" "${STORESCP_PORT}" "${STORESCP_AE}" "${MY_AE}" || exit 1
+proto_ensure_reachable "primary PACS" "${PACS_HOST}" "${PACS_PORT}" "${PACS_AE}" "${MY_AE}" || exit 1
+proto_ensure_reachable "storescp-receiver" "${STORESCP_HOST}" "${STORESCP_PORT}" "${STORESCP_AE}" "${MY_AE}" || exit 1
 
 # -- Shared Helpers ----------------------------------------------------------
 record_pass() {
@@ -95,7 +122,8 @@ proto_store() {
     local label="$1" dcm_file="$2" log_file="$3"
     shift 3
     local rc=0
-    timeout 30 storescu -v -aet "${MY_AE}" -aec "${PACS_AE}" "$@" \
+    timeout 30 storescu -v ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} \
+        -aet "${MY_AE}" -aec "${PACS_AE}" "$@" \
         "${PACS_HOST}" "${PACS_PORT}" "${dcm_file}" >"${log_file}" 2>&1 || rc=$?
     if [ "${rc}" -eq 0 ] && grep -Eq 'Store Response.*Success' "${log_file}"; then
         record_pass "${label}: storescu accepted"
@@ -110,7 +138,8 @@ proto_find_count() {
     local label="$1" expected="$2" level="$3" log_file="$4"
     shift 4
     local rc=0 output count final=missing
-    output=$(timeout 30 findscu -v -S -to 5 -aet "${MY_AE}" -aec "${PACS_AE}" \
+    output=$(timeout 30 findscu -v -S -to 5 ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} \
+        -aet "${MY_AE}" -aec "${PACS_AE}" \
         "${PACS_HOST}" "${PACS_PORT}" -k "QueryRetrieveLevel=${level}" "$@" 2>&1 | tr -d '\0') || rc=$?
     printf '%s\n' "${output}" >"${log_file}"
     if grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${output}"; then
@@ -132,7 +161,8 @@ proto_get_study() {
     rm -rf "${outdir}"
     mkdir -p "${outdir}"
     local rc=0 f count=0
-    timeout 60 getscu -v -S -to 5 -ta 10 -td 20 -aet "${MY_AE}" -aec "${PACS_AE}" \
+    timeout 60 getscu -v -S -to 5 -ta 10 -td 20 ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} \
+        -aet "${MY_AE}" -aec "${PACS_AE}" \
         "$@" -od "${outdir}" "${PACS_HOST}" "${PACS_PORT}" \
         -k QueryRetrieveLevel=STUDY -k "StudyInstanceUID=${study_uid}" >"${log_file}" 2>&1 || rc=$?
     if [ "${rc}" -eq 0 ] && grep -Eq 'Received C-GET Response \(Success\)' "${log_file}"; then
@@ -152,6 +182,10 @@ proto_get_study() {
 
 proto_move_study() {
     local label="$1" study_uid="$2" log_file="$3"
+    if [ "${TLS_ENABLED}" = "true" ]; then
+        print_skip "Protocol: ${label}: C-MOVE skipped under TLS_ENABLED=true (movescu lacks TLS in DCMTK 3.6.9)"
+        return 0
+    fi
     receiver_cleanup_storage "${RECEIVER_STORAGE_DIR}" || return 1
     local rc=0 count=0
     timeout 60 movescu -v -S -to 5 -ta 10 -td 20 -aet "${MY_AE}" -aec "${PACS_AE}" \
@@ -407,6 +441,21 @@ PERL
         record_fail "Case 4 UTF-8 ISO_IR 192: C-FIND response altered SpecificCharacterSet or UTF-8 bytes"
     fi
 
+    proto_find_count "Case 4 UTF-8 query match" 1 STUDY "${d}/find_utf8.log" \
+        -k "SpecificCharacterSet=ISO_IR 192" -k "PatientName=${exp_pname}" -k StudyInstanceUID || return 1
+    local utf8_rsp
+    utf8_rsp=$(sed -n '/Find Response:/,$p' "${d}/find_utf8.log")
+    if grep -Fq "${study}" <<<"${utf8_rsp}"; then
+        record_pass "Case 4 UTF-8 ISO_IR 192: UTF-8 Hangul PatientName filter matched target study"
+    else
+        record_fail "Case 4 UTF-8 ISO_IR 192: UTF-8 Hangul PatientName query missed ${study}"
+    fi
+
+    local neg_pname
+    neg_pname=$(perl -e 'print "\xea\xb9\x80*"')
+    proto_find_count "Case 4 UTF-8 negative non-match" 0 STUDY "${d}/find_utf8_neg.log" \
+        -k "SpecificCharacterSet=ISO_IR 192" -k "PatientName=${neg_pname}" -k StudyInstanceUID || return 1
+
     proto_get_study "Case 4 UTF-8 ISO_IR 192" "${study}" "${d}/get" "${d}/get.log" || return 1
     local recv_dcm recv_dump
     recv_dcm=$(find "${d}/get" -type f -name '*.dcm' -print -quit)
@@ -529,6 +578,7 @@ EOF
 
     local rc=0
     timeout 30 storescu -d -R +C "${propose_flag}" -to 5 \
+        ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} \
         -aet "${MY_AE}" -aec "${PACS_AE}" "${PACS_HOST}" "${PACS_PORT}" \
         "${d}/compressed.dcm" >"${d}/reject.log" 2>&1 || rc=$?
     if [ "${rc}" -ne 0 ] && ! grep -Eq 'DIMSE Status[[:space:]]*: 0x0000: Success' "${d}/reject.log"; then
@@ -539,7 +589,7 @@ EOF
 
     proto_find_count "Case 7 Unsupported TS" 0 STUDY "${d}/find.log" -k "StudyInstanceUID=${study}" || true
 
-    if echoscu -aet "${MY_AE}" -aec "${PACS_AE}" -to 5 "${PACS_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
+    if echoscu ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} -aet "${MY_AE}" -aec "${PACS_AE}" -to 5 "${PACS_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
         record_pass "Case 7 Unsupported TS: PACS stays healthy after TS rejection"
     else
         record_fail "Case 7 Unsupported TS: PACS unhealthy after TS rejection"
@@ -724,7 +774,8 @@ PERL
     fi
 
     local store_rc=0
-    timeout 60 storescu -aet "${MY_AE}" -aec "${PACS_AE}" \
+    timeout 60 storescu ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} \
+        -aet "${MY_AE}" -aec "${PACS_AE}" \
         "${PACS_HOST}" "${PACS_PORT}" "${d}/batch/"*.dcm >"${d}/store.log" 2>&1 || store_rc=$?
     if [ "${store_rc}" -eq 0 ]; then
         record_pass "Case 11 C-FIND-CANCEL: stored 250 batch instances"
@@ -739,6 +790,7 @@ PERL
 
     local cancel_out cancel_rc=0 cancel_count
     cancel_out=$(timeout 20 findscu -v -S --cancel 1 --max-pdu 4096 -to 5 \
+        ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} \
         -aet "${MY_AE}" -aec "${PACS_AE}" "${PACS_HOST}" "${PACS_PORT}" \
         -k QueryRetrieveLevel=IMAGE \
         -k "StudyInstanceUID=${study}" -k "SeriesInstanceUID=${series}" \
@@ -758,7 +810,7 @@ PERL
         tail -n 15 "${d}/cancel.log" >&2 || true
     fi
 
-    if echoscu -aet "${MY_AE}" -aec "${PACS_AE}" -to 5 "${PACS_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
+    if echoscu ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} -aet "${MY_AE}" -aec "${PACS_AE}" -to 5 "${PACS_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
         record_pass "Case 11 C-FIND-CANCEL: PACS stays healthy after C-CANCEL"
     else
         record_fail "Case 11 C-FIND-CANCEL: PACS unhealthy after C-CANCEL"
@@ -777,7 +829,8 @@ run_case_unknown_sop_and_burst() {
     build_and_validate_dcm "Case 12a Unknown SOP" "${d}/in.dump" "${d}/in.dcm" || return 1
 
     local rc=0
-    timeout 20 storescu -d -to 5 -aet "${MY_AE}" -aec "${PACS_AE}" \
+    timeout 20 storescu -d -to 5 ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} \
+        -aet "${MY_AE}" -aec "${PACS_AE}" \
         "${PACS_HOST}" "${PACS_PORT}" "${d}/in.dcm" >"${d}/reject.log" 2>&1 || rc=$?
     if [ "${rc}" -ne 0 ] \
        && ! grep -Eq 'Store Response.*Success|DIMSE Status[[:space:]]*: 0x0000: Success' "${d}/reject.log" \
@@ -794,12 +847,12 @@ run_case_unknown_sop_and_burst() {
     local -a pids=()
     local i failures=0 pid
     for i in $(seq 1 8); do
-        echoscu -aet "${MY_AE}" -aec "${PACS_AE}" -to 10 \
+        echoscu ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} -aet "${MY_AE}" -aec "${PACS_AE}" -to 15 \
             "${PACS_HOST}" "${PACS_PORT}" >"${d}/echo_${i}.log" 2>&1 &
         pids+=("$!")
     done
     for i in $(seq 1 4); do
-        findscu -S -to 10 -aet "${MY_AE}" -aec "${PACS_AE}" \
+        findscu -S -to 15 ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} -aet "${MY_AE}" -aec "${PACS_AE}" \
             "${PACS_HOST}" "${PACS_PORT}" -k QueryRetrieveLevel=STUDY \
             -k "PatientID=PROTO_RGB" -k StudyInstanceUID >"${d}/find_${i}.log" 2>&1 &
         pids+=("$!")
@@ -818,7 +871,7 @@ run_case_unknown_sop_and_burst() {
 
     local health_ok=0
     for _ in $(seq 1 10); do
-        if echoscu -aet "${MY_AE}" -aec "${PACS_AE}" -to 5 "${PACS_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
+        if echoscu ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} -aet "${MY_AE}" -aec "${PACS_AE}" -to 5 "${PACS_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
             health_ok=1
             break
         fi
@@ -828,6 +881,66 @@ run_case_unknown_sop_and_burst() {
         record_pass "Case 12b Post-Burst Health: PACS responds cleanly after burst"
     else
         record_fail "Case 12b Post-Burst Health: PACS unresponsive after parallel burst"
+    fi
+}
+
+# -- Case 13: Patient Root (-P) C-GET Retrieval ------------------------------
+run_case_patient_root_get() {
+    local d="${WORK}/case13_pr_get" exp_sop="${NS_ROOT}.1.1.1.1"
+    mkdir -p "${d}/get"
+
+    local rc=0 f count=0
+    timeout 60 getscu -v -P -to 5 -ta 10 -td 20 \
+        ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} \
+        -aet "${MY_AE}" -aec "${PACS_AE}" -od "${d}/get" \
+        "${PACS_HOST}" "${PACS_PORT}" \
+        -k QueryRetrieveLevel=PATIENT -k "PatientID=PROTO_RGB" >"${d}/get.log" 2>&1 || rc=$?
+
+    while IFS= read -r -d '' f; do
+        mv "${f}" "${f}.dcm"
+    done < <(find "${d}/get" -type f ! -name '*.dcm' -print0)
+    count=$(find "${d}/get" -type f -name '*.dcm' | wc -l | tr -d ' ')
+
+    if [ "${rc}" -eq 0 ] \
+       && grep -Eq 'Received C-GET Response \(Success\)' "${d}/get.log" \
+       && [ "${count}" -eq 1 ]; then
+        local recv_dcm recv_dump
+        recv_dcm=$(find "${d}/get" -type f -name '*.dcm' -print -quit)
+        recv_dump=$(dcmdump -Qn +P 0008,0018 +P 0010,0020 "${recv_dcm}" 2>/dev/null || true)
+        if grep -Fq "${exp_sop}" <<<"${recv_dump}" && grep -Fq '[PROTO_RGB]' <<<"${recv_dump}"; then
+            record_pass "Case 13 Patient Root C-GET: retrieved exact PROTO_RGB instance"
+            return 0
+        fi
+    fi
+    record_fail "Case 13 Patient Root C-GET: retrieval failed (rc=${rc}, count=${count})"
+    tail -n 15 "${d}/get.log" >&2 || true
+}
+
+# -- Case 14: Negative Invalid QueryRetrieveLevel Rejection ------------------
+run_case_invalid_qr_level() {
+    local d="${WORK}/case14_invalid_qrl"
+    mkdir -p "${d}"
+    local out rc=0 matches
+    out=$(timeout 20 findscu -v -S -to 5 \
+        ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} \
+        -aet "${MY_AE}" -aec "${PACS_AE}" "${PACS_HOST}" "${PACS_PORT}" \
+        -k QueryRetrieveLevel=INVALID_LEVEL -k StudyInstanceUID 2>&1 | tr -d '\0') || rc=$?
+    printf '%s\n' "${out}" >"${d}/invalid_qrl.log"
+    matches=$(count_find_responses "${out}")
+
+    if [ "${matches}" -eq 0 ] \
+       && ! grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${out}" \
+       && grep -qiE 'Failed|UnableToProcess|IdentifierDoesNotMatchSOPClass|Error|Refused|Invalid|Rejected' <<<"${out}"; then
+        record_pass "Case 14 Invalid QR Level: QueryRetrieveLevel=INVALID_LEVEL rejected (rc=${rc})"
+    else
+        record_fail "Case 14 Invalid QR Level: unexpected response (rc=${rc}, matches=${matches})"
+        tail -n 15 "${d}/invalid_qrl.log" >&2 || true
+    fi
+
+    if echoscu ${TLS_SCU_ARGS[@]+"${TLS_SCU_ARGS[@]}"} -aet "${MY_AE}" -aec "${PACS_AE}" -to 5 "${PACS_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
+        record_pass "Case 14 Invalid QR Level: PACS stays healthy after rejection"
+    else
+        record_fail "Case 14 Invalid QR Level: PACS unhealthy after rejection"
     fi
 }
 
@@ -843,6 +956,8 @@ run_case_encapsulated_pdf
 run_case_uid_list_and_ranges
 run_case_find_cancel
 run_case_unknown_sop_and_burst
+run_case_patient_root_get
+run_case_invalid_qr_level
 
 print_summary "Protocol Coverage"
 [ "${TEST_FAILED}" -eq 0 ]

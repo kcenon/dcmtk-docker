@@ -415,9 +415,11 @@ wildcards, `AccessionNumber`, and open-ended date ranges (`20240201-`), while
 ## Deep protocol and capability coverage
 
 `./pacs.sh test protocol-coverage` (implemented in
-`tests/test-protocol-coverage.sh`, wired into `test-all.sh` and CI matrix
-isolation) tests extended DICOM protocol interoperability in disjoint
-`${OID_ROOT}.70.*` studies:
+`tests/test-protocol-coverage.sh`, wired into `test-all.sh`, isolated CI
+matrix, and mTLS `test-tls-serving`) tests extended DICOM protocol
+interoperability in disjoint `${OID_ROOT}.70.*` studies (running `C-ECHO`,
+`C-STORE`, `C-FIND`, and `C-GET` over mTLS `-rc` when `TLS_ENABLED=true` while
+skipping cleartext-only `movescu` checks):
 
 - **RGB Secondary Capture**: 8-bit `SamplesPerPixel=3` `RGB` image rendered
   via `dcm2pnm` (`P6`), archived, queried, retrieved with `getscu`, and checked
@@ -431,13 +433,16 @@ isolation) tests extended DICOM protocol interoperability in disjoint
   with `application/pdf` payload verified across C-STORE, `Modality=DOC` query,
   C-MOVE, C-GET, and `dcm2pdf` byte-for-byte SHA-256 verification.
 - **UTF-8 character set (`ISO_IR 192`)**: Korean Hangul and Latin umlaut strings
-  preserved across `dump2dcm`, C-STORE, C-FIND, and C-GET.
+  preserved across `dump2dcm`, C-STORE, C-FIND response & Hangul query matching
+  (positive + negative wildcard), and C-GET.
 - **Private tags & PDU fragmentation**: custom private creator/data elements
   and `128x128` round-trips with `--max-pdu 4096`.
 - **List-of-UID, DA/TM ranges & `C-FIND-CANCEL`**: `\`-delimited multi-UID
   queries, `PatientBirthDate` / `StudyTime` closed range matching, and early
   query cancellation via `findscu --cancel 1` (`FE00`).
-- **Negative rejections, duplicate overwrite & burst concurrency**: rejects
-  unsupported compressed transfer syntaxes and unrecognized SOP Class UIDs,
-  verifies duplicate `SOPInstanceUID` overwrite semantics, and exercises a
-  12-association concurrent `C-ECHO` + `C-FIND` burst within `MAX_ASSOCIATIONS=16`.
+- **Patient Root (`-P`) C-GET, negative rejections, duplicate overwrite & burst concurrency**:
+  retrieves `PROTO_RGB` via Patient Root `-P` `C-GET`, rejects unsupported
+  compressed transfer syntaxes, unrecognized SOP Class UIDs, and invalid
+  `QueryRetrieveLevel=INVALID_LEVEL`, verifies duplicate `SOPInstanceUID` overwrite
+  semantics, and exercises a 12-association concurrent `C-ECHO` + `C-FIND` burst
+  within `MAX_ASSOCIATIONS=16`.

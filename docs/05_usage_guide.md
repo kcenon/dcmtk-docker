@@ -652,10 +652,12 @@ echoscu +tls /dicom/certs/client-key.pem /dicom/certs/client-cert.pem \
 Use the default cleartext stack for the general suite (`./pacs.sh test all`).
 `./pacs.sh test` detects `TLS_ENABLED=true` on `test-client` and fails fast on
 cleartext-only suites (`all`, `echo`, `store`, `find`, `move`, `get`,
-`transfer-syntax`, `load-smoke`, `concurrent-store`, `adhoc-cmove`,
-`protocol-coverage`) with guidance to run `./pacs.sh test tls`, while permitting
-TLS-safe targets (`tls`, `worklist`, `adhoc-peers`, `pixeldata`). To switch back
-to cleartext, run `./pacs.sh down` and start again without `docker-compose.tls.yml`.
+`transfer-syntax`, `load-smoke`, `concurrent-store`, `adhoc-cmove`) with guidance
+to run `./pacs.sh test tls`, while permitting TLS-safe targets (`tls`,
+`worklist`, `adhoc-peers`, `pixeldata`, `protocol-coverage`; under
+`TLS_ENABLED=true`, `protocol-coverage` runs C-ECHO/C-STORE/C-FIND/C-GET over
+mTLS and skips cleartext `movescu` sub-checks). To switch back to cleartext, run
+`./pacs.sh down` and start again without `docker-compose.tls.yml`.
 While TLS containers exist, `./pacs.sh up`, `reset` and `add-peer` keep the
 overlay (see [Overlays and `pacs.sh`](#overlays-and-pacssh)).
 
