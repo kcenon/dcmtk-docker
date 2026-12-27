@@ -178,7 +178,9 @@ start_pacs_server() {
                     printf '%s' "${MANIFEST_TOTAL_COUNT:-13}"
                 )
             fi
-            existing_seed_count=$(find "${seed_dir}" -type f -name '*.dcm' 2>/dev/null | wc -l | tr -d ' ')
+            if [ -d "${seed_dir}" ]; then
+                existing_seed_count=$(find "${seed_dir}" -type f -name '*.dcm' 2>/dev/null | wc -l | tr -d ' ')
+            fi
             if [ "${current_sig}" = "${sig}" ] \
                && [ "${PACS_SEED_DAMAGED:-0}" -eq 0 ] \
                && [ "${existing_seed_count}" -eq "${expected_seed_count}" ]; then
