@@ -30,6 +30,9 @@ quarantine_corrupt_dcm() {
         done
     fi
     mv -- "${file}" "${dest}"
+    case "${file}" in
+        "${ae_dir}/seed/"*) PACS_SEED_DAMAGED=1 ;;
+    esac
     log_warn "Quarantined corrupt DICOM file (${reason}): ${file} -> ${dest}"
 }
 
@@ -37,6 +40,7 @@ sweep_pacs_storage() {
     local ae_dir="${1%/}"
     PACS_ORPHANS_REMOVED=0
     PACS_QUARANTINED_COUNT=0
+    PACS_SEED_DAMAGED=0
     [ -d "${ae_dir}" ] || return 0
 
     local kind path
@@ -44,6 +48,9 @@ sweep_pacs_storage() {
         case "${kind}" in
             ORPHAN)
                 PACS_ORPHANS_REMOVED=$((PACS_ORPHANS_REMOVED + 1))
+                case "${path}" in
+                    "${ae_dir}/seed/"*) PACS_SEED_DAMAGED=1 ;;
+                esac
                 ;;
             BAD_HEADER)
                 quarantine_corrupt_dcm "${ae_dir}" "${path}" "invalid Part 10 header"
@@ -53,32 +60,42 @@ sweep_pacs_storage() {
     done < <(perl -e '
         use strict;
         use warnings;
-        my ($dir) = @ARGV;
-        opendir my $dh, $dir or exit 0;
-        my @entries = sort readdir $dh;
-        closedir $dh;
-        for my $name (@entries) {
-            next unless $name =~ /\.dcm\z/;
-            my $p = "$dir/$name";
-            next unless -f $p;
-            my $sz = -s $p;
-            if (!defined $sz || $sz == 0) {
-                if (unlink $p) {
-                    print "ORPHAN\t$p\0";
+        my ($root) = @ARGV;
+        sub scan_dir {
+            my ($dir) = @_;
+            opendir my $dh, $dir or return;
+            my @entries = sort readdir $dh;
+            closedir $dh;
+            for my $name (@entries) {
+                next if $name eq "." || $name eq ".." || $name eq ".corrupt";
+                my $p = "$dir/$name";
+                if (-l $p) {
+                    next;
+                } elsif (-d _) {
+                    scan_dir($p);
+                    next;
                 }
-                next;
-            }
-            my $buf = "";
-            if (open my $fh, "<:raw", $p) {
-                my $n = read($fh, $buf, 132);
-                close $fh;
-                if (!defined $n || $n < 132 || substr($buf, 128, 4) ne "DICM") {
+                next unless $name =~ /\.dcm\z/ && -f _;
+                my $sz = -s _;
+                if (!defined $sz || $sz == 0) {
+                    if (unlink $p) {
+                        print "ORPHAN\t$p\0";
+                    }
+                    next;
+                }
+                my $buf = "";
+                if (open my $fh, "<:raw", $p) {
+                    my $n = read($fh, $buf, 132);
+                    close $fh;
+                    if (!defined $n || $n < 132 || substr($buf, 128, 4) ne "DICM") {
+                        print "BAD_HEADER\t$p\0";
+                    }
+                } else {
                     print "BAD_HEADER\t$p\0";
                 }
-            } else {
-                print "BAD_HEADER\t$p\0";
             }
         }
+        scan_dir($root);
     ' "${ae_dir}")
 
     if [ "${PACS_ORPHANS_REMOVED}" -gt 0 ]; then
@@ -89,6 +106,8 @@ sweep_pacs_storage() {
 rebuild_pacs_index() {
     local ae_dir="${1%/}"
     local reason="$2"
+    local seed_damaged="${PACS_SEED_DAMAGED:-0}"
+    local seed_gen="${PACS_SEED_GENERATOR:-/usr/local/bin/generate-test-data.sh}"
     log_warn "Rebuilding PACS index.dat in ${ae_dir} (${reason})..."
     rm -f "${ae_dir}/index.dat"
 
@@ -96,8 +115,17 @@ rebuild_pacs_index() {
     while IFS= read -r -d '' stored_dcm; do
         if ! dcmdump -q "${stored_dcm}" >/dev/null 2>&1; then
             quarantine_corrupt_dcm "${ae_dir}" "${stored_dcm}" "failed dcmdump"
+            case "${stored_dcm}" in
+                "${ae_dir}/seed/"*) seed_damaged=1 ;;
+            esac
         fi
-    done < <(find "${ae_dir}" -maxdepth 1 -type f -name '*.dcm' -print0 2>/dev/null || true)
+    done < <(find "${ae_dir}" -not -path "${ae_dir}/.corrupt/*" -type f -name '*.dcm' -print0 2>/dev/null || true)
+
+    if [ "${seed_damaged}" -ne 0 ] && [ "${GENERATE_TEST_DATA:-false}" = "true" ] && [ -x "${seed_gen}" ]; then
+        log_warn "Self-healing damaged seed directory ${ae_dir}/seed before indexing..."
+        "${seed_gen}" "${ae_dir}/seed" || return 1
+        PACS_SEED_DAMAGED=0
+    fi
 
     local healthy_count
     healthy_count=$(find "${ae_dir}" -not -path "${ae_dir}/.corrupt/*" -type f -name '*.dcm' 2>/dev/null | wc -l | tr -d ' ')
@@ -132,9 +160,9 @@ reconcile_pacs_index() {
         | tr -s '/' | LC_ALL=C sort -u > "${disk_list}" || true
     disk_count=$(wc -l < "${disk_list}" | tr -d ' ')
 
-    if [ "${PACS_QUARANTINED_COUNT:-0}" -gt 0 ]; then
+    if [ "${PACS_QUARANTINED_COUNT:-0}" -gt 0 ] || [ "${PACS_SEED_DAMAGED:-0}" -ne 0 ]; then
         rm -f "${disk_list}" "${idx_list}"
-        rebuild_pacs_index "${ae_dir}" "quarantined ${PACS_QUARANTINED_COUNT} corrupt DICOM file(s)"
+        rebuild_pacs_index "${ae_dir}" "quarantined ${PACS_QUARANTINED_COUNT:-0} corrupt DICOM file(s)"
         return $?
     fi
 

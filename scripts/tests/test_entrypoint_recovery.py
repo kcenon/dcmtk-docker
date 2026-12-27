@@ -207,6 +207,60 @@ class EntrypointRecoveryTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertFalse(self.calls_log.exists())
 
+    def test_sweep_recursively_handles_seed_orphans_and_bad_headers(self):
+        good_seed = self.ae_dir / "seed" / "ct" / "ct_pat001_1.dcm"
+        orphan_seed = self.ae_dir / "seed" / "ct" / "ct_pat001_2.dcm"
+        bad_seed = self.ae_dir / "seed" / "mr" / "mr_pat002_s1_1.dcm"
+        self.write_valid_part10(good_seed)
+        orphan_seed.parent.mkdir(parents=True, exist_ok=True)
+        orphan_seed.write_bytes(b"")
+        bad_seed.parent.mkdir(parents=True, exist_ok=True)
+        bad_seed.write_bytes(b"BAD_SEED_HEADER")
+        (self.ae_dir / "seed" / "loop_link").symlink_to(self.ae_dir / "seed")
+
+        proc = self.run_fn(
+            f"sweep_pacs_storage '{self.ae_dir}'\n"
+            "echo \"ORPHANS=${PACS_ORPHANS_REMOVED} QUARANTINED=${PACS_QUARANTINED_COUNT} SEED_DAMAGED=${PACS_SEED_DAMAGED}\"\n"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("ORPHANS=1 QUARANTINED=1 SEED_DAMAGED=1", proc.stdout)
+        self.assertTrue(good_seed.is_file())
+        self.assertFalse(orphan_seed.exists())
+        self.assertFalse(bad_seed.exists())
+        self.assertEqual(
+            (self.ae_dir / ".corrupt" / "mr_pat002_s1_1.dcm.corrupt").read_bytes(),
+            b"BAD_SEED_HEADER",
+        )
+
+    def test_rebuild_recursively_quarantines_seed_and_self_heals_when_enabled(self):
+        ext_dcm = self.ae_dir / "CT_ext_keep.dcm"
+        bad_seed = self.ae_dir / "seed" / "ct" / "ct_pat001_1.dcm"
+        self.write_valid_part10(ext_dcm)
+        self.write_valid_part10(bad_seed)
+        self.corrupt_fail_set.write_text(f"{bad_seed}\n")
+
+        fake_gen = self.root / "fake_generate_test_data.sh"
+        fake_gen.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            "mkdir -p \"$1/ct\"\n"
+            "perl -e 'print \"\\0\" x 128, \"DICM\", \"HEALED\"' > \"$1/ct/ct_pat001_1.dcm\"\n"
+        )
+        fake_gen.chmod(0o755)
+
+        proc = self.run_fn(
+            f"GENERATE_TEST_DATA=true PACS_SEED_GENERATOR='{fake_gen}' "
+            f"rebuild_pacs_index '{self.ae_dir}' 'unit-test-seed-body-corrupt'\n"
+        )
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue((self.ae_dir / ".corrupt" / "ct_pat001_1.dcm.corrupt").is_file())
+        self.assertTrue(bad_seed.is_file())
+        self.assertIn(b"HEALED", bad_seed.read_bytes())
+        calls = self.calls_log.read_text().splitlines()
+        self.assertEqual(len(calls), 1, calls)
+        self.assertIn(str(ext_dcm), calls[0])
+        self.assertIn(str(bad_seed), calls[0])
+
 
 if __name__ == "__main__":
     unittest.main()

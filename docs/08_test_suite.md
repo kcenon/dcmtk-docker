@@ -171,7 +171,9 @@ container recreation with `GENERATE_TEST_DATA=false` (confirming
 volumes retained, an idle secondary `SIGKILL`, direct corrupt `index.dat`
 auto-recovery, truncated `index.dat` + collision-safe `.corrupt` sibling
 reconciliation, corrupt non-zero `.dcm` quarantine (bad Part 10 headers +
-truncated bodies moved to `.corrupt/`), external non-seed study preservation
+truncated bodies moved to `.corrupt/`), recursive `seed/` corruption
+self-healing (both bad header on normal restart and truncated body with corrupt
+`index.dat`), external non-seed study preservation
 (`C-FIND` + `getscu` round-trip), and live `OID_ROOT`/`WLM_STATION_AE`
 re-seeding across `pacs-server` and `mwl-server`. It verifies the complete
 instance set after recovery events (while `index.dat` itself uses file locking
