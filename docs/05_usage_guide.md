@@ -603,28 +603,38 @@ switches all three TLS-capable SCPs (`pacs-server`, `pacs-server-2`, and
 query, and C-GET associations support TLS. In 3.6.9, outgoing C-MOVE
 sub-associations remain cleartext and `movescu` has no TLS options.
 
-`scripts/gen-certs.sh` (synchronized via `flock`) generates X.509 v3 test CA,
-server, and client certificates (with SAN, BasicConstraints, and Server/Client
-EKU). The `0600` CA and server private keys stay inside the server-only
+`scripts/gen-certs.sh` (synchronized via `flock`) generates an ephemeral X.509 v3
+test CA (whose `ca-key.pem` is created in a `0700` temporary directory and
+destroyed immediately after signing, never persisted to runtime volumes) plus
+server and client certificates (with SAN, BasicConstraints, and Server/Client
+EKU). The `0600` `server-key.pem` stays inside the server-only
 `tls-certs` volume while `test-client` mounts only `tls-client-certs`
-(`ca-cert.pem` and the `0640` client keypair). These are test credentials, not
-production certificates. `tests/test-tls.sh` checks key isolation, X.509 v3
-SAN/EKU, authenticated mTLS (`+tls -rc`) C-ECHO/C-STORE/C-FIND/C-GET on
-`pacs-server`, mTLS + plaintext/rogue-CA rejection on `pacs-server-2` and
-`storescp-receiver`, and PixelData manifest integrity. It skips only when TLS
-is disabled; missing TLS tools or certificates under the overlay fail the
-test.
+(`ca-cert.pem` and the `0640` client keypair), and `gen-certs.sh` regenerates
+automatically if near expiry, if legacy `ca-key.pem` exists, or if
+`TLS_SERVER_SAN` changes. These are test credentials, not production
+certificates. `tests/test-tls.sh` checks key isolation, X.509 v3 SAN/EKU,
+authenticated mTLS (`+tls -rc`) C-ECHO/C-STORE/C-FIND/C-GET on `pacs-server`,
+mTLS + plaintext/rogue-CA rejection on `pacs-server-2` and `storescp-receiver`,
+and PixelData manifest integrity. It skips only when TLS is disabled; missing
+TLS tools or certificates under the overlay fail the test.
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build --wait
 docker compose -f docker-compose.yml -f docker-compose.tls.yml \
     exec test-client /tests/test-tls.sh
+
+# Combine Calling-AE whitelist enforcement with mTLS cleanly:
+docker compose -f docker-compose.yml -f docker-compose.restricted.yml -f docker-compose.tls.yml \
+    up -d --build --wait
 ```
 
 When `TLS_ENABLED=true`, the entrypoint checks `dcmqrscp --help` for
 `--enable-tls` and refuses to start if TLS support is missing. It never
-falls back to plaintext. The healthcheck uses the configured `DICOM_PORT`
-and the client certificate; CI also runs the overlay on port 12012.
+falls back to plaintext. PACS TLS healthchecks probe mTLS directly via
+`openssl s_client -verify_return_error` using the configured `DICOM_PORT` and
+client certificate (preserving `start_period: 180s` on `pacs-server`), avoiding
+`HEALTHCHECK` Calling-AE conflicts when stacked with
+`docker-compose.restricted.yml`. CI also runs the overlay on port 12012.
 
 ```bash
 # Inside test-client under the overlay:

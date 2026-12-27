@@ -26,13 +26,19 @@ dcmtk-docker/
 ├── VERSION                             # Project version (single source of truth)
 ├── CHANGELOG.md                        # Release history (Keep a Changelog)
 ├── RELEASE.md                          # Release process (develop to main, tagging)
+├── SECURITY.md                         # Security policy and upstream CVE triage
+├── AGENTS.md                           # AI assistant architecture and constraint index
 ├── LICENSE                             # MIT license
 ├── .dockerignore                       # Build context exclusions
 ├── .shellcheckrc                       # ShellCheck configuration
 ├── .github/
+│   ├── CODEOWNERS                      # Mandatory ownership rules
+│   ├── PULL_REQUEST_TEMPLATE.md        # PR verification checklist
+│   ├── dependabot.yml                  # Weekly GitHub Actions + Docker updates
+│   ├── ISSUE_TEMPLATE/                 # Bug report and advisory redirect config
 │   ├── actions/                        # Reusable composite actions (CI image, wait, wipe)
-│   └── workflows/                      # Isolation, static-analysis, doc-audit, host-tests, release-image CI
-├── CLAUDE.md                           # AI assistant and maintainer context guide
+│   └── workflows/                      # Isolation, static-analysis, doc-audit, host-tests, security-scan, release-image CI
+├── CLAUDE.md                           # Local repository instruction pointer
 ├── README.md                           # Entry page: status, quick start, docs links
 ├── README.kr.md                        # Korean entry page
 ├── patches/                            # Patches applied to Debian DCMTK sources

@@ -357,12 +357,15 @@ Additional CI guardrails:
 ## Independent TLS runtime check
 
 `tests/test-tls-runtime.sh` runs a temporary `storescp +tls` on container-local
-port 21114 (`TLS_RUNTIME_PORT` can override it). It creates private test
-certificates with `gen-certs.sh`, verifies authenticated C-ECHO, verifies
+port 21114 (`TLS_RUNTIME_PORT` can override it). It creates certificates with
+an ephemeral CA via `gen-certs.sh` (verifying `ca-key.pem` never persists,
+split-dir key isolation, idempotency, legacy `ca-key.pem` purge, and
+`TLS_SERVER_SAN` regeneration), verifies authenticated C-ECHO, verifies
 C-STORE with exact SOP UID/metadata/full PixelData comparison, rejects
-plaintext, and confirms that TLS remains usable after that rejection.
-Commands are bounded by timeouts; the listener is always stopped and
-`/tmp/tls-runtime-*` evidence is retained. An occupied port fails safely.
+plaintext and untrusted client certs, and confirms that TLS remains usable
+after those rejections. Commands are bounded by timeouts; the listener is
+always stopped and `/tmp/tls-runtime-*` evidence is retained. An occupied port
+fails safely.
 
 ```bash
 docker compose run --rm --no-deps -e ROLE=custom \
