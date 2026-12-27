@@ -77,13 +77,17 @@ Container and CI security defaults applied in this repository:
   (`EXTRA_PEERS_ALLOW_INBOUND=false`), and container startup enforces
   `EXTRA_PEERS_STRICT=true`.
 - **Supply chain & vulnerability scanning**: `Dockerfile` pins
-  `debian:trixie-slim` by digest and applies apt upgrades; CI workflows pin
-  external Actions by 40-character commit SHA (and hash-pin `doc-audit.yml`
-  Python dependencies), run native `amd64` + `arm64` Trivy `CRITICAL`/`HIGH`
-  scans (visibility + fixable gates) with SPDX SBOMs, upload weekly SARIF
-  results to GitHub Code Scanning via `security-scan.yml`, execute native
-  `arm64` runtime smoke tests alongside `amd64`, and publish signed
-  provenance/SBOM attestations on release tags. See
+  `debian:trixie-slim` by digest and applies apt upgrades; repository GitHub
+  Actions policy restricts external actions to `allowed_actions: selected` plus
+  `sha_pinning_required: true` (enforced via `.github/workflows/static-analysis.yml`),
+  `doc-audit.yml` hash-pins Python dependencies (`--require-hashes`),
+  `.github/actions/verify-image-hygiene` checks non-root UID/GID, symlinks,
+  excluded host scripts, and `dpkg-manifest-<arch>.txt`, native `amd64` +
+  `arm64` Trivy `CRITICAL`/`HIGH` scans (visibility + fixable gates) upload
+  SPDX SBOMs and publish SARIF findings to GitHub Code Scanning across `main`
+  pushes, release tags, and weekly `security-scan.yml` runs, `test-isolation.yml`
+  executes runtime tests on both `amd64` and `arm64`, and tagged releases publish
+  signed provenance and per-arch SPDX SBOM attestations. See
   [SECURITY.md](../SECURITY.md#upstream-unfixed-cve-triage) for unfixed
   upstream CVE triage policy.
 
@@ -97,13 +101,19 @@ For any deployment beyond an isolated test network, also apply:
   CA private key is destroyed immediately after signing and never persisted to
   `tls-certs` or `tls-client-certs`, `0600` `server-key.pem` stays in `tls-certs`,
   and `test-client` mounts only `tls-client-certs` with a `0640` client key).
-  `scripts/gen-certs.sh` regenerates certificates automatically if near expiry,
-  on `TLS_SERVER_SAN` changes, or if legacy `ca-key.pem` is detected. Stacking
-  `-f docker-compose.yml -f docker-compose.restricted.yml -f docker-compose.tls.yml`
-  combines mTLS with the restricted Calling AE whitelist cleanly. Replace the
-  generated test CA/certificates for production. Outgoing C-MOVE
-  sub-associations, `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9.
-  Protect those paths with network isolation or a separately managed secure tunnel.
+  `scripts/gen-certs.sh` validates both `DNS:` and `IP Address:` SANs (supporting
+  IP-only `TLS_SERVER_SAN` values without redundant regeneration) and regenerates
+  certificates automatically if near expiry, on `TLS_SERVER_SAN` changes, or if
+  legacy `ca-key.pem` is detected. PACS containers use
+  `/usr/local/bin/healthcheck-pacs.sh`, which enforces hostname/IP verification
+  (`-verify_hostname localhost` or `-verify_ip 127.0.0.1` alongside
+  `-verify_return_error`) under mTLS and preserves `pacs-server`'s `180s`
+  `start_period`, so `-f docker-compose.restricted.yml` and
+  `-f docker-compose.tls.yml` stack in either order without downgrading
+  healthchecks. Replace the generated test CA/certificates for production.
+  Outgoing C-MOVE sub-associations, `movescu`, and `wlmscpfs` remain cleartext
+  in DCMTK 3.6.9. Protect those paths with network isolation or a separately
+  managed secure tunnel.
 - **Audit logging**: Set `LOG_LEVEL=info` (or `debug` during incident
   triage) and forward `dcmqrscp` logs to a central log store. Alert on
   rejected associations.

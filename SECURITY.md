@@ -7,8 +7,8 @@ line on `main` and integrated through `develop`:
 
 | Version | Supported | Notes |
 |---------|-----------|-------|
-| `0.6.x` (latest on `main`) | Yes | Digest-pinned `debian:trixie-slim` with `dcmtk=3.6.9-*` security updates |
-| `< 0.6.0` | No | Upgrade to the latest tagged release |
+| `0.7.x` (latest on `main`) | Yes | Digest-pinned `debian:trixie-slim` with `dcmtk=3.6.9-*` security updates |
+| `< 0.7.0` | No | Upgrade to the latest tagged release |
 
 ## Reporting a Vulnerability
 
@@ -49,17 +49,27 @@ deployments without external network controls:
   `storescp-receiver`. `ca-key.pem` is generated ephemerally during signing and
   deleted immediately (never persisted to any runtime volume),
   `server-key.pem` (`0600`) stays isolated in `tls-certs`, and `test-client`
-  mounts only `tls-client-certs` (`ca-cert.pem` and `0640` client keypair).
-  `docker-compose.restricted.yml` and `docker-compose.tls.yml` can be stacked
-  cleanly to enforce both Calling AE whitelisting and mTLS. Outgoing C-MOVE
-  sub-associations, `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9.
+  mounts only `tls-client-certs` (`ca-cert.pem` and `0640` client keypair);
+  SCPs mount `tls-client-certs` so `gen-certs.sh` can initialize client
+  credentials and `healthcheck-pacs.sh` can self-probe with `-verify_return_error`
+  plus `-verify_hostname` / `-verify_ip`. `docker-compose.restricted.yml` and
+  `docker-compose.tls.yml` stack in either `-f` order via `healthcheck-pacs.sh`
+  without downgrading mTLS healthchecks or losing `pacs-server`'s `180s`
+  `start_period`. Outgoing C-MOVE sub-associations, `movescu`, and `wlmscpfs`
+  remain cleartext in DCMTK 3.6.9.
 - **Supply chain & vulnerability scanning**: base image pinned by SHA256 digest,
-  all GitHub Actions and `doc-audit.yml` Python dependencies pinned by
-  cryptographic hashes/40-character commit SHAs, `release-image.yml` and weekly
-  `security-scan.yml` scan native `amd64` + `arm64` images with Trivy,
-  `security-scan.yml` publishes SARIF findings to GitHub Code Scanning,
+  GitHub Actions repository policy restricts external actions to an explicit
+  allowlist (`allowed_actions: selected` — GitHub-owned, verified creators, and
+  pinned allowlisted actions) with `sha_pinning_required: true`, `doc-audit.yml`
+  Python dependencies are hash-pinned (`--require-hashes`), `release-image.yml`
+  and `security-scan.yml` (on `main` pushes and weekly schedule) verify
+  container hygiene via `.github/actions/verify-image-hygiene`, capture
+  `dpkg-manifest-<arch>.txt` for build auditability, scan native `amd64` +
+  `arm64` images with Trivy, and upload SARIF findings to GitHub Code Scanning.
   `test-isolation.yml` verifies runtime execution on both `amd64` and `arm64`,
-  and tagged releases publish signed build-provenance and SPDX SBOM attestations.
+  and tagged releases publish signed build-provenance (verifiable on the
+  multi-arch index) and per-arch SPDX SBOM attestations (verifiable via
+  `gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker@<arch-digest> --owner kcenon --predicate-type https://spdx.dev/Document`).
 
 ## Upstream Unfixed CVE Triage
 

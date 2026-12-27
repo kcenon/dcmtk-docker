@@ -623,18 +623,24 @@ docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build --w
 docker compose -f docker-compose.yml -f docker-compose.tls.yml \
     exec test-client /tests/test-tls.sh
 
-# Combine Calling-AE whitelist enforcement with mTLS cleanly:
+# Combine Calling-AE whitelist enforcement with mTLS cleanly (in either -f order):
 docker compose -f docker-compose.yml -f docker-compose.restricted.yml -f docker-compose.tls.yml \
     up -d --build --wait
 ```
 
 When `TLS_ENABLED=true`, the entrypoint checks `dcmqrscp --help` for
 `--enable-tls` and refuses to start if TLS support is missing. It never
-falls back to plaintext. PACS TLS healthchecks probe mTLS directly via
-`openssl s_client -verify_return_error` using the configured `DICOM_PORT` and
-client certificate (preserving `start_period: 180s` on `pacs-server`), avoiding
-`HEALTHCHECK` Calling-AE conflicts when stacked with
-`docker-compose.restricted.yml`. CI also runs the overlay on port 12012.
+falls back to plaintext. PACS healthchecks run
+`/usr/local/bin/healthcheck-pacs.sh`, which adapts automatically across
+permissive (`echoscu`), restricted cleartext (`nc -z`), and mTLS
+(`openssl s_client -verify_return_error` with `-verify_hostname localhost` /
+`-verify_ip 127.0.0.1`) modes while preserving `start_period: 180s` on
+`pacs-server` — avoiding `HEALTHCHECK` Calling-AE conflicts and overlay-order
+regressions when stacked with `docker-compose.restricted.yml`. Similarly,
+`./pacs.sh echo` automatically routes primary and secondary PACS checks
+through `test-client` when the restricted overlay is active (even if host
+`echoscu` is installed) so `dcmqrscp`'s HostTable PTR check succeeds. CI also
+runs the overlay on port 12012.
 
 ```bash
 # Inside test-client under the overlay:
@@ -646,10 +652,12 @@ echoscu +tls /dicom/certs/client-key.pem /dicom/certs/client-cert.pem \
 Use the default cleartext stack for the general suite (`./pacs.sh test all`).
 `./pacs.sh test` detects `TLS_ENABLED=true` on `test-client` and fails fast on
 cleartext-only suites (`all`, `echo`, `store`, `find`, `move`, `get`,
-`transfer-syntax`, `load-smoke`, `concurrent-store`, `adhoc-cmove`,
-`protocol-coverage`) with guidance to run `./pacs.sh test tls`, while permitting
-TLS-safe targets (`tls`, `worklist`, `adhoc-peers`, `pixeldata`). To switch back
-to cleartext, run `./pacs.sh down` and start again without `docker-compose.tls.yml`.
+`transfer-syntax`, `load-smoke`, `concurrent-store`, `adhoc-cmove`) with guidance
+to run `./pacs.sh test tls`, while permitting TLS-safe targets (`tls`,
+`worklist`, `adhoc-peers`, `pixeldata`, `protocol-coverage`; under
+`TLS_ENABLED=true`, `protocol-coverage` runs C-ECHO/C-STORE/C-FIND/C-GET over
+mTLS and skips cleartext `movescu` sub-checks). To switch back to cleartext, run
+`./pacs.sh down` and start again without `docker-compose.tls.yml`.
 While TLS containers exist, `./pacs.sh up`, `reset` and `add-peer` keep the
 overlay (see [Overlays and `pacs.sh`](#overlays-and-pacssh)).
 

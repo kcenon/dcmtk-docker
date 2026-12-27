@@ -42,7 +42,7 @@
   </g>
   <g class="dg-pill">
     <rect x="928.9" y="20" width="56" height="20" rx="10" fill="#0f172a" stroke="#818cf8" stroke-width="1"/>
-    <text x="956.9" y="33.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#e0e7ff" text-anchor="middle">v0.6.0</text>
+    <text x="956.9" y="33.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#e0e7ff" text-anchor="middle">v0.7.0</text>
   </g>
   <line x1="24" y1="66" x2="1178" y2="66" stroke="#334155" stroke-width="1"/>
   <g class="dg-card">
@@ -185,7 +185,7 @@
     <text x="1143" y="227.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#ffe4e6" text-anchor="middle">Opt-in</text>
     <text x="858" y="254" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Both PACS switch Peers -&gt; all_peers</text>
     <text x="858" y="270.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Pins container_name for DNS PTR match</text>
-    <text x="858" y="287" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">PACS healthcheck uses nc -z TCP probe</text>
+    <text x="858" y="287" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">healthcheck-pacs.sh adapts to mode</text>
     <text x="858" y="303.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">storescp-receiver &amp; mwl-server stay open</text>
   </g>
   <path d="M 824 267 L 842 267" fill="none" stroke="#fb7185" stroke-width="1.6" stroke-dasharray="5,4" marker-end="url(#arrow-rose)"/>

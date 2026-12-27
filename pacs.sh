@@ -414,7 +414,7 @@ cmd_test() {
     tc_env=$(docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' "${cid}" 2>/dev/null || true)
     if grep -qx 'TLS_ENABLED=true' <<<"${tc_env}"; then
         case "${suite}" in
-            tls|worklist|adhoc-peers|pixeldata) ;;
+            tls|worklist|adhoc-peers|pixeldata|protocol-coverage) ;;
             *)
                 err "Test suite '${suite}' uses cleartext DICOM SCUs and cannot run against the TLS overlay."
                 err "Run './pacs.sh test tls' for mTLS verification, or restart without docker-compose.tls.yml for '${suite}'."
@@ -633,6 +633,22 @@ cmd_echo() {
         fi
     fi
 
+    local target_requires_container=false
+    if [ "${target_uses_tls}" = false ] \
+       && [ "${state}" = "running" ] \
+       && { [ "${target_host}" = "pacs-server" ] || [ "${target_host}" = "pacs-server-2" ]; }; then
+        local pacs_cid pacs_env="" pacs_files=""
+        pacs_cid=$(service_container_id "${target_host}")
+        if [ -n "${pacs_cid}" ]; then
+            pacs_env=$(docker inspect --format='{{range .Config.Env}}{{println .}}{{end}}' "${pacs_cid}" 2>/dev/null || true)
+            pacs_files=$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project.config_files" }}' "${pacs_cid}" 2>/dev/null || true)
+            if grep -q '^CONFIG_TEMPLATE=.*restricted' <<<"${pacs_env}" \
+               || [[ "${pacs_files}" == *docker-compose.restricted.yml* ]]; then
+                target_requires_container=true
+            fi
+        fi
+    fi
+
     if [ "${target_uses_tls}" = true ]; then
         info "C-ECHO to ${target_host}:${target_port} (mTLS via test-client container, called AE: ${called_ae}, calling AE: ${calling_ae})"
         if ${DC} exec -T test-client echoscu \
@@ -644,7 +660,7 @@ cmd_echo() {
             err "C-ECHO failed"
             return 1
         fi
-    elif command -v echoscu &>/dev/null; then
+    elif [ "${target_requires_container}" = false ] && command -v echoscu &>/dev/null; then
         info "C-ECHO to ${host}:${port} (host, called AE: ${called_ae}, calling AE: ${calling_ae})"
         if echoscu -aet "${calling_ae}" -aec "${called_ae}" "${host}" "${port}"; then
             ok "C-ECHO succeeded"

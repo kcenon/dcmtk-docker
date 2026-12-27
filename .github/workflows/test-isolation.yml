@@ -64,18 +64,11 @@ jobs:
         run: docker build -t dcmtk-docker:ci .
       - name: Verify container image hygiene
         if: needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
-        run: |
-          docker run --rm --entrypoint sh dcmtk-docker:ci -c '
-            set -eu
-            test "$(id -u)" = "10001"
-            test "$(id -g)" = "10001"
-            test "$(readlink -f /usr/bin/dcmqrscp)" = "/usr/local/bin/dcmqrscp"
-            test "$(stat -c "%u:%g" /etc/dcmtk)" = "0:0"
-            test "$(stat -c "%u:%g" /dicom)" = "10001:10001"
-            for f in ci_runtime_changes.py readme_lint.py test-load-verdict.sh test-negative-verdicts.sh test-storage-recovery.sh; do
-              test ! -e "/usr/local/bin/${f}"
-            done
-          '
+        uses: ./.github/actions/verify-image-hygiene
+        with:
+          image: dcmtk-docker:ci
+          arch: amd64
+          manifest-output: dpkg-manifest-amd64.txt
       - name: Report all CRITICAL and HIGH CVEs (including unfixed)
         if: needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -120,6 +113,7 @@ jobs:
           path: |
             trivy-report.json
             sbom.spdx.json
+            dpkg-manifest-amd64.txt
       - name: Export shared CI image artifact
         if: needs.changes.outputs.runtime == 'true'
         run: docker save dcmtk-docker:ci | gzip -1 > dcmtk-image.tar.gz
@@ -667,6 +661,16 @@ jobs:
       - name: Run test-restricted-mode.sh against the restricted overlay
         if: needs.changes.outputs.runtime == 'true'
         run: docker compose exec -T test-client /tests/test-restricted-mode.sh
+      - name: Verify preserved start_period and pacs.sh echo routing under restricted overlay
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          pacs_cid=$(docker compose ps -q pacs-server)
+          sp=$(docker inspect -f '{{json .Config.Healthcheck.StartPeriod}}' "$pacs_cid")
+          hc_test=$(docker inspect -f '{{json .Config.Healthcheck.Test}}' "$pacs_cid")
+          test "$sp" = "180000000000"
+          grep -q '/usr/local/bin/healthcheck-pacs.sh' <<<"$hc_test"
+          ./pacs.sh echo
+          ./pacs.sh echo localhost 11113
       - name: Verify wait-for-pacs.sh succeeds under restricted Calling AE whitelist
         if: needs.changes.outputs.runtime == 'true'
         run: docker compose exec -T test-client /usr/local/bin/wait-for-pacs.sh pacs-server "${DICOM_PORT:-11112}" DCMTK_PACS 5 1
@@ -739,6 +743,9 @@ jobs:
           ./pacs.sh echo localhost 11113
           ./pacs.sh echo 127.0.0.1 11114
           ./pacs.sh echo localhost 11115
+      - name: Run protocol-coverage suite over mTLS
+        if: needs.changes.outputs.runtime == 'true'
+        run: ./pacs.sh test protocol-coverage
       - name: Keep TLS when add-peer recreates the PACS (#136)
         if: needs.changes.outputs.runtime == 'true'
         # The stack was started with -f flags and COMPOSE_FILE is unset, as in
@@ -802,9 +809,33 @@ jobs:
             comb exec -T "$svc" sh -c 'test ! -e /dicom/certs/ca-key.pem && test ! -e /dicom/client-certs/ca-key.pem'
           done
           comb exec -T test-client sh -c 'test ! -e /dicom/certs/ca-key.pem && test ! -e /dicom/certs/server-key.pem'
+      - name: Verify reversed TLS + restricted overlay order
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml -f docker-compose.tls.yml down -v --remove-orphans
+          cp env.default .env
+          rev() { docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.tls.yml -f docker-compose.restricted.yml "$@"; }
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" rev up -d --no-build --wait --wait-timeout 120
+          pacs_cid=$(rev ps -q pacs-server)
+          sp=$(docker inspect -f '{{json .Config.Healthcheck.StartPeriod}}' "$pacs_cid")
+          hc_test=$(docker inspect -f '{{json .Config.Healthcheck.Test}}' "$pacs_cid")
+          test "$sp" = "180000000000"
+          grep -q '/usr/local/bin/healthcheck-pacs.sh' <<<"$hc_test"
+          rev exec -T test-client /tests/test-tls.sh
+          for target in "pacs-server:${PACS1_AE_TITLE:-DCMTK_PACS}" "pacs-server-2:${PACS2_AE_TITLE:-DCMTK_PAC2}"; do
+            host="${target%%:*}"; ae="${target#*:}"
+            rc=0
+            out=$(rev exec -T test-client echoscu -to 5 \
+              +tls /dicom/certs/client-key.pem /dicom/certs/client-cert.pem \
+              +cf /dicom/certs/ca-cert.pem -rc \
+              -aet ROGUE_SCU -aec "$ae" "$host" "${DICOM_PORT}" 2>&1) || rc=$?
+            echo "$out"
+            test "$rc" -ne 0
+            grep -Eqi 'Association Rejected|BadAEService|Rejected' <<<"$out"
+          done
       - name: Tear down stack
         if: needs.changes.outputs.runtime == 'true' && always()
-        run: docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml -f docker-compose.tls.yml down -v --remove-orphans
+        run: docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.tls.yml -f docker-compose.restricted.yml down -v --remove-orphans
 
   test-tls-runtime:
     name: independent storescp TLS runtime
@@ -941,19 +972,10 @@ jobs:
         run: docker build -t dcmtk-docker:ci .
       - name: Verify arm64 image architecture and hygiene
         if: needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
-        run: |
-          docker run --rm --entrypoint sh dcmtk-docker:ci -c '
-            set -eu
-            test "$(uname -m)" = "aarch64"
-            test "$(id -u)" = "10001"
-            test "$(id -g)" = "10001"
-            test "$(readlink -f /usr/bin/dcmqrscp)" = "/usr/local/bin/dcmqrscp"
-            test "$(stat -c "%u:%g" /etc/dcmtk)" = "0:0"
-            test "$(stat -c "%u:%g" /dicom)" = "10001:10001"
-            for f in ci_runtime_changes.py readme_lint.py test-load-verdict.sh test-negative-verdicts.sh test-storage-recovery.sh; do
-              test ! -e "/usr/local/bin/${f}"
-            done
-          '
+        uses: ./.github/actions/verify-image-hygiene
+        with:
+          image: dcmtk-docker:ci
+          arch: arm64
       - name: Start native arm64 stack
         if: needs.changes.outputs.runtime == 'true'
         run: |

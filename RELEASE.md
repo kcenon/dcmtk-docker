@@ -38,15 +38,22 @@ immutable, verified release boundary.
    Pushing `vX.Y.Z` triggers `.github/workflows/release-image.yml`, which performs
    a native single-build scan-then-push flow on both `linux/amd64` and
    `linux/arm64` (`ubuntu-latest` and `ubuntu-24.04-arm`): each architecture
-   image is built once with OCI labels, checked for container hygiene, scanned
-   by Trivy (full `CRITICAL,HIGH` report logged; fixable `CRITICAL,HIGH` gated),
-   exported with an SPDX SBOM artifact (`release-evidence-<arch>`), pushed to
-   `ghcr.io/kcenon/dcmtk-docker` by exact scanned digest, and signed with
-   GitHub Artifact Attestations (`actions/attest-build-provenance` +
-   `actions/attest-sbom`). `publish-manifest` then assembles the multi-arch OCI
+   image is built once with OCI labels, checked for container hygiene and dpkg
+   manifest capture (`verify-image-hygiene` producing `dpkg-manifest-<arch>.txt`),
+   scanned by Trivy (full `CRITICAL,HIGH` report logged and uploaded as Code
+   Scanning SARIF `trivy-dcmtk-docker-<arch>`, fixable `CRITICAL,HIGH` gated),
+   exported with an SPDX SBOM + SARIF + dpkg manifest artifact
+   (`release-evidence-<arch>`), pushed to `ghcr.io/kcenon/dcmtk-docker` by exact
+   scanned digest, and signed with GitHub Artifact Attestations
+   (`actions/attest-build-provenance` + `actions/attest-sbom`; verify per-arch
+   SBOMs with
+   `gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker@<arch-digest> --owner kcenon --predicate-type https://spdx.dev/Document`).
+   `publish-manifest` then assembles the multi-arch OCI
    index under `vX.Y.Z`, `X.Y.Z`, `X.Y`, `latest`, and `sha-<short>` and signs
    index provenance (verifiable with
    `gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker:vX.Y.Z --owner kcenon`).
+   In parallel, promoting to `main` triggers `.github/workflows/security-scan.yml`
+   to refresh `refs/heads/main` Trivy SARIF analyses across `amd64` and `arm64`.
 6. **Publish GitHub Release & verify**: create the GitHub Release for `vX.Y.Z`
    matching `CHANGELOG.md` notes and verify the `Release OCI Image` workflow
    succeeds.
@@ -80,19 +87,26 @@ digest rather than an unmerged feature commit:
 > merging, enforce `strict: true` (branch must be up to date), enforce rules for
 > administrators (`enforce_admins: true`), require conversation resolution
 > (`required_conversation_resolution: true`), forbid force-pushes and branch
-> deletion, and pair with `.github/CODEOWNERS` ownership rules. GitHub Actions
-> enforces `sha_pinning_required: true` across the repository.
+> deletion, and pair with `.github/CODEOWNERS` ownership rules. Because GitHub
+> prohibits self-approval on a single-maintainer repository,
+> `required_approving_review_count` is `0`, compensated by `enforce_admins: true`,
+> `strict: true`, `required_conversation_resolution: true`, `.github/CODEOWNERS`,
+> and all 32 required CI contexts. GitHub Actions enforces
+> `allowed_actions: selected` (GitHub-owned, verified creators, and an explicit
+> allowlist) alongside `sha_pinning_required: true` across the repository.
 >
 > **Required checks (32 contexts):** `develop` and `main` require every check from
 > `Test Isolation` (including `build shared CI image`, `arm64 native runtime smoke`,
 > and `test-protocol-coverage.sh (isolated)`), `Host tests` (`host-tests`),
 > `Static Analysis` (`shellcheck`, `hadolint`, and SHA256-verified +
 > SHA-pin-checked `actionlint`), `Documentation Audit`, and
-> `GitGuardian Security Checks`. `Scheduled Security Scan` (including Code
-> Scanning SARIF upload) and `Release OCI Image` run automatically on their
-> configured triggers. Do not rename or drop existing `Test Isolation` job
-> display `name:` strings without updating branch protection in sync. Inspect
-> live rules with `gh api repos/kcenon/dcmtk-docker/branches/<branch>/protection`.
+> `GitGuardian Security Checks`. `Scheduled Security Scan` (running on `main`
+> pushes, Monday schedule, and manual dispatch with Code Scanning SARIF upload)
+> and `Release OCI Image` (also uploading `trivy-dcmtk-docker-<arch>` SARIF on
+> release tags) run automatically on their configured triggers. Do not rename or
+> drop existing `Test Isolation` job display `name:` strings without updating
+> branch protection in sync. Inspect live rules with
+> `gh api repos/kcenon/dcmtk-docker/branches/<branch>/protection`.
 
 ## Verifying after a release
 
@@ -103,4 +117,5 @@ git show main:LICENSE | head -n 5           # present
 gh issue list --state open                  # milestone issues closed
 gh run list -w "Release OCI Image" -L 1     # completed / success
 gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker:vX.Y.Z --owner kcenon
+gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker@<arch-digest> --owner kcenon --predicate-type https://spdx.dev/Document
 ```

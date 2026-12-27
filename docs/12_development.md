@@ -36,7 +36,7 @@ dcmtk-docker/
 │   ├── PULL_REQUEST_TEMPLATE.md        # PR verification checklist
 │   ├── dependabot.yml                  # Weekly GitHub Actions + Docker updates
 │   ├── ISSUE_TEMPLATE/                 # Bug report and advisory redirect config
-│   ├── actions/                        # Reusable composite actions (CI image, wait, wipe)
+│   ├── actions/                        # Reusable composite actions (CI image, image hygiene, wait, wipe)
 │   └── workflows/                      # Isolation, static-analysis, doc-audit, host-tests, security-scan, release-image CI
 ├── CLAUDE.md                           # Local repository instruction pointer
 ├── README.md                           # Entry page: status, quick start, docs links
@@ -55,7 +55,9 @@ dcmtk-docker/
 │   ├── gen-certs.sh                    # Self-signed TLS test certificates
 │   ├── generate-test-data.sh           # Synthetic DICOM generation
 │   ├── generate-worklist.sh            # Modality Worklist (.wl) generation
+│   ├── healthcheck-pacs.sh             # Runtime-aware PACS healthcheck (cleartext/restricted/mTLS)
 │   ├── inject-extra-peers.sh           # Ad-hoc C-MOVE HostTable injection
+│   ├── pacs-storage-recovery.sh        # Startup sweep, collision-safe quarantine, and index.dat recovery
 │   ├── pixel-data-profile.sh           # Shared PixelData profile defaults
 │   ├── readme_lint.py                  # README policy lint (CI only, not in the image)
 │   ├── test-load-verdict.sh            # Classify load test results
@@ -64,6 +66,8 @@ dcmtk-docker/
 │   ├── wait-for-pacs.sh                # Readiness polling
 │   └── tests/
 │       ├── test_ci_runtime_changes.py  # Tests for CI runtime path classification
+│       ├── test_entrypoint_recovery.py # Unit tests for storage sweep, quarantine, and index rebuild
+│       ├── test_healthcheck_pacs.py    # Unit tests for healthcheck-pacs.sh
 │       ├── test_pacs_cli.py            # Tests for pacs.sh CLI forwarding
 │       ├── test_pacs_compose_files.py  # Tests for Compose overlay preservation
 │       ├── test_readme_lint.py         # Behavior tests for readme_lint.py
@@ -97,8 +101,8 @@ dcmtk-docker/
 │   └── test-all.sh                     # Full test suite runner
 └── docs/
     ├── README.md                       # SSOT documentation registry (DCM-*)
-    ├── ARCHITECTURE.md                 # Active v0.6.0 architecture (English)
-    ├── ARCHITECTURE.kr.md              # Active v0.6.0 architecture (Korean)
+    ├── ARCHITECTURE.md                 # Active v0.7.0 architecture (English)
+    ├── ARCHITECTURE.kr.md              # Active v0.7.0 architecture (Korean)
     ├── ECOSYSTEM.md                    # 14-repository kcenon ecosystem integration
     ├── 05_usage_guide.md
     ├── 06_dcmqridx_behavior.md

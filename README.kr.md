@@ -1,6 +1,6 @@
 # DCMTK PACS 테스트 환경
 
-**Status: active** | **최신 릴리스:** [v0.6.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.6.0) ([변경 이력](CHANGELOG.md))
+**Status: active** | **최신 릴리스:** [v0.7.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.7.0) ([변경 이력](CHANGELOG.md))
 
 **언어:** [English](README.md) | **한국어**
 
@@ -30,8 +30,9 @@ Docker 네트워크에 기동합니다.
 ```
 
 `./pacs.sh test`는 `tests/test-all.sh`를 통해 C-ECHO, C-STORE, C-FIND, C-MOVE, C-GET,
-Modality Worklist, 동적 피어, Transfer Syntax, 부하 스모크 스위트를 실행합니다.
-PixelData, 동적 C-MOVE 전달, TLS 스위트는 해당 설정이 활성화된 경우에만 실행됩니다.
+Modality Worklist, 동적 피어, Transfer Syntax, 부하 스모크, 프로토콜 커버리지
+스위트를 실행합니다. PixelData, 동적 C-MOVE 전달, TLS 스위트는 해당 설정이
+활성화된 경우에만 실행됩니다.
 
 > **참고:** `.env` 파일은 선택 사항입니다. `docker-compose.yml`은
 > `${VAR:-default}` 보간을 사용하므로 `.env`가 없어도 기본값이 적용됩니다.
@@ -81,7 +82,7 @@ DCMTK `dcmqrscp` 기반의 클래식 DIMSE 테스트 PACS이며, 기본적으로
 | C-FIND (조회) | ✅ | Patient Root / Study Root (`PATIENT`/`STUDY`/`SERIES`/`IMAGE`), 와일드카드(`*`, `?`), 날짜 범위 검증 |
 | C-MOVE (전송 요청) | ✅ | 노드 간 전송 (`STUDY`/`SERIES`/`IMAGE`) 및 미등록 목적지 거부 검증 (HostTable 등록 필요) |
 | C-GET (직접 수신) | ✅ | `getscu`로 CT/MR/CR 스터디 및 `SERIES`/`IMAGE`/빈 조회 수신 후 건수, UID, 메타데이터, PixelData 비교 |
-| IOD 및 프로토콜 커버리지 | ✅ | RGB SC, Multi-frame US, Basic Text SR, Encapsulated PDF, `ISO_IR 192` UTF-8, 프라이빗 태그, 4096B PDU, List-of-UID·DA/TM 범위, C-FIND-CANCEL, 미지원 TS·SOP 거부, 중복 UID 덮어쓰기, 12연결 버스트 검증 |
+| IOD 및 프로토콜 커버리지 | ✅ | RGB SC, Multi-frame US, Basic Text SR, Encapsulated PDF, `ISO_IR 192` UTF-8 질의·수신, 프라이빗 태그, 4096B PDU, List-of-UID·DA/TM 범위, C-FIND-CANCEL, TS/SOP/레벨 거부, 중복 덮어쓰기, Patient Root C-GET, 12연결 버스트 및 mTLS 실행 검증 |
 | 비압축 Transfer Syntax | ✅ | Implicit VR LE, Explicit VR LE, Explicit VR BE |
 | AE Title 접근 제어 | ✅ | 선택적 제한(화이트리스트) 프로필 제공 |
 | 비루트 / 읽기 전용 컨테이너 | ✅ | 5개 서비스 모두 비루트 사용자, `cap_drop: [ALL]`, `read_only: true`(`/tmp` tmpfs)로 실행 (`test-client`는 `HOST_UID`/`HOST_GID`로 `./data` 호스트 UID/GID 사용) |
