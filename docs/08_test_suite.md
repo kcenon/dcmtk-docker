@@ -437,4 +437,4 @@ isolation) tests extended DICOM protocol interoperability in disjoint
 - **Negative rejections, duplicate overwrite & burst concurrency**: rejects
   unsupported compressed transfer syntaxes and unrecognized SOP Class UIDs,
   verifies duplicate `SOPInstanceUID` overwrite semantics, and exercises a
-  16-association concurrent `C-ECHO` + `C-FIND` burst against `MAX_ASSOCIATIONS`.
+  12-association concurrent `C-ECHO` + `C-FIND` burst within `MAX_ASSOCIATIONS=16`.

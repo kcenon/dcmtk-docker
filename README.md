@@ -86,7 +86,7 @@ uncompressed data by default and opt-in lossless compressed transfer syntaxes.
 | C-FIND (Query) | ✅ | Patient Root + Study Root (`PATIENT`/`STUDY`/`SERIES`/`IMAGE`), wildcards (`*`, `?`), date ranges |
 | C-MOVE (Retrieve) | ✅ | Cross-node (`STUDY`/`SERIES`/`IMAGE`) and unknown-destination refusal; destination AE must be in the HostTable |
 | C-GET (Retrieve) | ✅ | `getscu` retrieves CT/MR/CR studies plus `SERIES`, `IMAGE`, and empty queries; compares counts, SOP UIDs, metadata and full PixelData |
-| IOD & protocol coverage | ✅ | Covers RGB SC, Multi-frame US, Basic Text SR, Encapsulated PDF, `ISO_IR 192` UTF-8, private tags, `4096`B PDU, `List-of-UID` / `DA` / `TM` ranges, `C-FIND-CANCEL`, TS/SOP rejections, overwrite, and `16`-assoc burst |
+| IOD & protocol coverage | ✅ | Covers RGB SC, Multi-frame US, Basic Text SR, Encapsulated PDF, `ISO_IR 192` UTF-8, private tags, `4096`B PDU, `List-of-UID` / `DA` / `TM` ranges, `C-FIND-CANCEL`, TS/SOP rejections, overwrite, and `12`-assoc burst |
 | Uncompressed transfer syntaxes | ✅ | Implicit VR LE, Explicit VR LE, Explicit VR BE |
 | AE-title access control | ✅ | Opt-in restricted (whitelist) profile |
 | Non-root & read-only containers | ✅ | All five services (`pacs-server`, `pacs-server-2`, `storescp-receiver`, `mwl-server`, `test-client`) run non-root (`HOST_UID`/`HOST_GID` on `test-client`), drop `ALL` capabilities, and mount `read_only: true` (`/tmp` tmpfs) |

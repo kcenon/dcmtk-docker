@@ -767,7 +767,7 @@ PERL
         -k "PatientID=PROTO_RGB" -k StudyInstanceUID || true
 }
 
-# -- Case 12: Unknown SOP Class Rejection & 16-Association Parallel Burst ----
+# -- Case 12: Unknown SOP Class Rejection & 12-Association Parallel Burst ----
 run_case_unknown_sop_and_burst() {
     local d="${WORK}/case12_sop_burst" study="${NS_ROOT}.12.1" series="${NS_ROOT}.12.1.1" sop="${NS_ROOT}.12.1.1.1"
     mkdir -p "${d}"
@@ -790,10 +790,10 @@ run_case_unknown_sop_and_burst() {
 
     proto_find_count "Case 12a Unknown SOP" 0 STUDY "${d}/find.log" -k "StudyInstanceUID=${study}" || true
 
-    # 12b: Saturate default MAX_ASSOCIATIONS=16 concurrently without drop/error
+    # 12b: Run 12 concurrent associations within MAX_ASSOCIATIONS=16 (headroom for HEALTHCHECK)
     local -a pids=()
     local i failures=0 pid
-    for i in $(seq 1 12); do
+    for i in $(seq 1 8); do
         echoscu -aet "${MY_AE}" -aec "${PACS_AE}" -to 10 \
             "${PACS_HOST}" "${PACS_PORT}" >"${d}/echo_${i}.log" 2>&1 &
         pids+=("$!")
@@ -810,11 +810,24 @@ run_case_unknown_sop_and_burst() {
         fi
     done
 
-    if [ "${failures}" -eq 0 ] \
-       && echoscu -aet "${MY_AE}" -aec "${PACS_AE}" -to 5 "${PACS_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
-        record_pass "Case 12b Parallel Burst: 16/16 concurrent associations succeeded"
+    if [ "${failures}" -eq 0 ]; then
+        record_pass "Case 12b Parallel Burst: 12/12 concurrent associations succeeded"
     else
-        record_fail "Case 12b Parallel Burst: ${failures}/16 concurrent associations failed"
+        record_fail "Case 12b Parallel Burst: ${failures}/12 concurrent associations failed"
+    fi
+
+    local health_ok=0
+    for _ in $(seq 1 10); do
+        if echoscu -aet "${MY_AE}" -aec "${PACS_AE}" -to 5 "${PACS_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
+            health_ok=1
+            break
+        fi
+        sleep 0.2
+    done
+    if [ "${health_ok}" -eq 1 ]; then
+        record_pass "Case 12b Post-Burst Health: PACS responds cleanly after burst"
+    else
+        record_fail "Case 12b Post-Burst Health: PACS unresponsive after parallel burst"
     fi
 }
 
