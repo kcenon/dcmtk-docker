@@ -62,6 +62,7 @@ if [ ! -d "${TEST_DATA_DIR}/ct" ] || [ "$(find "${TEST_DATA_DIR}/ct" -name '*.dc
     /usr/local/bin/generate-test-data.sh "${TEST_DATA_DIR}"
 fi
 
+rm -rf /tmp/tls-overlay-* 2>/dev/null || true
 TLS_LOG_DIR=$(mktemp -d /tmp/tls-overlay-XXXXXX)
 echo "TLS evidence: ${TLS_LOG_DIR}"
 TLS_BASE=(+tls "${CERT_DIR}/client-key.pem" "${CERT_DIR}/client-cert.pem"

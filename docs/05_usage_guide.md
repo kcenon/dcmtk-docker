@@ -209,7 +209,8 @@ docker compose logs --tail 50 pacs-server
 # Status table with health, ports, and AE titles
 ./pacs.sh status
 
-# Manual health checks (defaults to PACS1_HOST_PORT from .env; 11115 maps to mwl-server)
+# Manual health checks (defaults to PACS_BIND_ADDR + PACS1_HOST_PORT from .env;
+# 11115 maps to mwl-server)
 ./pacs.sh echo
 ./pacs.sh echo localhost 11115
 ```

@@ -77,7 +77,9 @@ the selected syntax and its decoded SOP UID, selected metadata, and full
 PixelData must match the original. With a matching outgoing preference, an
 IMAGE-level C-MOVE must also deliver exactly one object in that syntax. The
 original uncompressed instance is restored, including on failure, so later
-suites retain their fixture catalog. `/tmp/transfer-syntax-*` retains evidence.
+suites retain their fixture catalog. `/tmp/transfer-syntax-*` retains the latest
+run's evidence (prior `/tmp/transfer-syntax-*` directories are pruned at suite
+start so repeated runs cannot fill the `256m` `/tmp` tmpfs).
 CI runs the complete suite once per incoming preset, including uncompressed
 retrieval, then recreates the PACS with the matching outgoing preference and
 runs the compressed C-MOVE check:
@@ -397,8 +399,9 @@ nonexistent zero-match study with `getscu` into fresh directories, requires fina
 DIMSE Success, checks exact instance counts against `fixture-manifest.sh`, and
 compares every SOP UID, selected metadata field, and full PixelData against
 the source fixtures.
-Evidence remains under `/tmp/c-get-*`. Repeated runs use separate directories,
-so prior files cannot satisfy a failed retrieval.
+Evidence remains under `/tmp/c-get-*` for the latest run (prior `/tmp/c-get-*`
+directories are pruned at suite start to bound `/tmp` tmpfs usage, and each run
+uses a fresh directory so prior files cannot satisfy a failed retrieval).
 
 C-GET carries the storage sub-operations over the requesting association; it
 needs no C-MOVE destination entry or separate receiver listener. The suite is
