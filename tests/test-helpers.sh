@@ -258,8 +258,7 @@ ensure_pacs_data() {
             printf '%s\n' "${store_output}" | tail -n 10 >&2
             return 1
         fi
-        local poll
-        for poll in $(seq 1 10); do
+        for _ in $(seq 1 10); do
             check_output=$(findscu -v -aet "${my_ae}" -aec "${pacs_ae}" \
                 -S "${pacs_host}" "${pacs_port}" \
                 -k QueryRetrieveLevel=STUDY -k PatientName="*" -k StudyInstanceUID 2>&1 \
