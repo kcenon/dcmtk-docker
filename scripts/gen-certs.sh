@@ -42,7 +42,7 @@ has_server_material() {
         && openssl x509 -in "${SERVER_DIR}/ca-cert.pem" -noout -checkend "${CHECKEND_SECS}" >/dev/null 2>&1 \
         && openssl x509 -in "${SERVER_DIR}/server-cert.pem" -noout -checkend "${CHECKEND_SECS}" >/dev/null 2>&1 \
         && openssl verify -CAfile "${SERVER_DIR}/ca-cert.pem" -purpose sslserver "${SERVER_DIR}/server-cert.pem" >/dev/null 2>&1 \
-        && grep -q 'DNS:' < <(openssl x509 -in "${SERVER_DIR}/server-cert.pem" -noout -ext subjectAltName 2>/dev/null)
+        && grep -Eq 'DNS:|IP Address:' < <(openssl x509 -in "${SERVER_DIR}/server-cert.pem" -noout -ext subjectAltName 2>/dev/null)
 }
 
 has_client_material() {

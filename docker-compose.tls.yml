@@ -14,9 +14,12 @@
 # plus server + client certs (X.509 v3 with SAN/KU/EKU) into tls-certs
 # (/dicom/certs) under an exclusive flock lock, and installs ONLY the client
 # keypair + CA public certificate into tls-client-certs (/dicom/client-certs).
-# PACS healthchecks probe the real mTLS handshake via openssl s_client so
-# stacking docker-compose.restricted.yml and docker-compose.tls.yml never
-# rejects a HEALTHCHECK Calling AE Title.
+# PACS healthchecks inherit /usr/local/bin/healthcheck-pacs.sh from
+# docker-compose.yml, which probes the real mTLS listener via openssl s_client
+# (-verify_return_error with SAN/hostname or IP verification) when
+# TLS_ENABLED=true. Stacking docker-compose.restricted.yml and
+# docker-compose.tls.yml works identically in either `-f` overlay order without
+# downgrading the healthcheck or rejecting a HEALTHCHECK Calling AE Title.
 
 services:
   pacs-server:
@@ -27,15 +30,6 @@ services:
     volumes:
       - tls-certs:/dicom/certs
       - tls-client-certs:/dicom/client-certs
-    # Probe the real mTLS listener without triggering dcmqrscp Calling-AE rejection
-    # when combined with docker-compose.restricted.yml; keep 180s start_period for
-    # realistic PixelData generation.
-    healthcheck:
-      test: ["CMD-SHELL", "openssl s_client -connect localhost:$$DICOM_PORT -CAfile /dicom/client-certs/ca-cert.pem -cert /dicom/client-certs/client-cert.pem -key /dicom/client-certs/client-key.pem -verify_return_error </dev/null >/dev/null 2>&1"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 180s
 
   pacs-server-2:
     environment:
@@ -45,12 +39,6 @@ services:
     volumes:
       - tls-certs:/dicom/certs
       - tls-client-certs:/dicom/client-certs
-    healthcheck:
-      test: ["CMD-SHELL", "openssl s_client -connect localhost:$$DICOM_PORT -CAfile /dicom/client-certs/ca-cert.pem -cert /dicom/client-certs/client-cert.pem -key /dicom/client-certs/client-key.pem -verify_return_error </dev/null >/dev/null 2>&1"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 15s
 
   storescp-receiver:
     environment:

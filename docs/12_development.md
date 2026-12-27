@@ -55,6 +55,7 @@ dcmtk-docker/
 │   ├── gen-certs.sh                    # Self-signed TLS test certificates
 │   ├── generate-test-data.sh           # Synthetic DICOM generation
 │   ├── generate-worklist.sh            # Modality Worklist (.wl) generation
+│   ├── healthcheck-pacs.sh             # Runtime-aware PACS healthcheck (cleartext/restricted/mTLS)
 │   ├── inject-extra-peers.sh           # Ad-hoc C-MOVE HostTable injection
 │   ├── pixel-data-profile.sh           # Shared PixelData profile defaults
 │   ├── readme_lint.py                  # README policy lint (CI only, not in the image)
@@ -64,6 +65,7 @@ dcmtk-docker/
 │   ├── wait-for-pacs.sh                # Readiness polling
 │   └── tests/
 │       ├── test_ci_runtime_changes.py  # Tests for CI runtime path classification
+│       ├── test_healthcheck_pacs.py    # Unit tests for healthcheck-pacs.sh
 │       ├── test_pacs_cli.py            # Tests for pacs.sh CLI forwarding
 │       ├── test_pacs_compose_files.py  # Tests for Compose overlay preservation
 │       ├── test_readme_lint.py         # Behavior tests for readme_lint.py
