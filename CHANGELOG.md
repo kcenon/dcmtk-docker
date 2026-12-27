@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Added manual `workflow_dispatch` parity to `.github/workflows/host-tests.yml` and explicit job-level `timeout-minutes` bounds across all six GitHub Actions workflows, enforced by `scripts/tests/test_governance_docs.py`.
+
 ### Documentation
 - Added the Korean usage manual (`docs/05_usage_guide.kr.md`, `DCM-GUID-008`) paired bidirectionally with `docs/05_usage_guide.md` (`DCM-GUID-001`) and registered in `docs/README.md` (`13` active documents), `README.md`, `README.kr.md`, and `docs/12_development.md`.
 - Fixed bare `/dicom/testdata/` `storescu +sd +r` examples across `docs/05_usage_guide.md`, `docs/07_dicom_operations.md`, and `docs/11_troubleshooting.md` to target `/dicom/testdata/ct /dicom/testdata/mr /dicom/testdata/cr` so non-DICOM `dicom-templates/*.dump` files never abort directory sends.
