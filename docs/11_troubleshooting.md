@@ -16,8 +16,9 @@ Part of the dcmtk-docker documentation; start from the [README](../README.md).
 
 1. **Check the service is running**: `./pacs.sh status` — all services should show "healthy"
 2. **Check the AE Title**: DICOM AE Titles are case-sensitive. Use exactly `DCMTK_PACS`, not `dcmtk_pacs`.
-   The PACS healthcheck issues `echoscu -aec ${AE_TITLE}` against itself, so a container will be marked
-   `unhealthy` if the configured `AE_TITLE` does not match what `dcmqrscp` actually loaded.
+   `/usr/local/bin/healthcheck-pacs.sh` issues `echoscu -aec ${AE_TITLE}` against itself in permissive mode
+   (falling back to `nc -z` in restricted cleartext mode and `openssl s_client` mTLS with SAN verification when
+   `TLS_ENABLED=true`), so a container will be marked `unhealthy` if `AE_TITLE` does not match what `dcmqrscp` loaded.
 3. **Check the port**: The four DICOM listeners use `DICOM_PORT` inside Docker (default `11112`). The default published host ports are 11112, 11113, 11114, and 11115. Use the configured internal port for calls between containers.
 4. **Check the network**: Services must be on the same Docker network (`dicom-net`)
 

@@ -1,7 +1,7 @@
 ---
 doc_id: "DCM-ARCH-002"
 doc_title: "아키텍처 문서 - dcmtk-docker"
-doc_version: "0.6.0"
+doc_version: "0.7.0"
 doc_date: "2026-12-27"
 doc_status: "Released"
 project: "dcmtk-docker"
@@ -10,9 +10,9 @@ category: "ARCH"
 
 # 아키텍처 문서 - dcmtk-docker
 
-> **SSOT**: 이 문서는 **dcmtk-docker 아키텍처** (`v0.6.0`)의 단일 진실 공급원(SSOT)입니다.
+> **SSOT**: 이 문서는 **dcmtk-docker 아키텍처** (`v0.7.0`)의 단일 진실 공급원(SSOT)입니다.
 
-> **버전:** 0.6.0
+> **버전:** 0.7.0
 > **최종 수정일:** 2026-12-27
 > **언어:** [English](ARCHITECTURE.md) | **한국어**
 
@@ -35,7 +35,7 @@ category: "ARCH"
 
 `dcmtk-docker`는 `debian:trixie-slim`과 DCMTK `3.6.9-*` 기반의 컨테이너화된 결정론적 DICOM 네트워크 통합 테스트 환경입니다. 단일 브리지 네트워크(`dicom-net`)에 5개 Docker Compose 서비스를 배치하여 DIMSE 검증(C-ECHO), 저장(C-STORE), 조회/전송(C-FIND, C-MOVE, C-GET), Modality Worklist(MWL), 무손실 압축 Transfer Syntax, 선택적 TLS 및 AE 화이트리스트 보안 프로필 테스트를 제공합니다.
 
-| 구성 요소 | 기준 사양 (`v0.6.0`) | 기준 파일 |
+| 구성 요소 | 기준 사양 (`v0.7.0`) | 기준 파일 |
 |-----------|----------------------|-----------|
 | 베이스 이미지 | `debian:trixie-slim` (다이제스트 고정) | [`Dockerfile`](../Dockerfile) |
 | DICOM 툴킷 | DCMTK `3.6.9-*` (`apt`, 보안 개정 허용) | [`Dockerfile`](../Dockerfile), [`09_configuration.md`](09_configuration.md) |
@@ -67,7 +67,7 @@ category: "ARCH"
 
 | `ROLE` | Compose 서비스 | 실행 바이너리 | 초기화 동작 |
 |--------|----------------|---------------|-------------|
-| `pacs-server` | `pacs-server`, `pacs-server-2` | `/usr/local/bin/dcmqrscp` | Transfer Syntax 프리셋(`+xs`/`+xt`/`+xr`, `-xs`/`-xt`/`-xr`) 파싱, 허용 목록 `envsubst`(`0600`)로 `CONFIG_TEMPLATE` 렌더링, `EXTRA_PEERS` 주입, `pacs-data` 내 `${STORAGE_DIR}/${AE_TITLE}/seed` 시드 생성 및 `.indexed` 서명(`sig=<sha256>`)·0바이트 초기화 마커 처리, `TLS_ENABLED=true` 시 `--enable-tls` 확인 후 `dcmqrscp` 실행 |
+| `pacs-server` | `pacs-server`, `pacs-server-2` | `/usr/local/bin/dcmqrscp` | [`scripts/pacs-storage-recovery.sh`](../scripts/pacs-storage-recovery.sh) 호출(단일 패스 O(1) Perl Part 10 스윕, 충돌 안전 `.corrupt/*.corrupt` 격리, 양쪽 PACS 노드 기동 시 `dcmqridx -p` `index.dat` 정합성 검증 및 자동 재구축), Transfer Syntax 프리셋(`+xs`/`+xt`/`+xr`, `-xs`/`-xt`/`-xr`) 파싱, 허용 목록 `envsubst`(`0600`)로 `CONFIG_TEMPLATE` 렌더링, `EXTRA_PEERS` 주입, `pacs-data` 내 `${STORAGE_DIR}/${AE_TITLE}/seed` 시드 생성 및 `.indexed` 서명(`sig=<sha256>`)·0바이트 초기화 마커 처리, `TLS_ENABLED=true` 시 `--enable-tls` 확인 후 `dcmqrscp` 실행 |
 | `storescp` | `storescp-receiver` | `storescp` | 수신 Transfer Syntax 플래그를 설정하고 `storescp --output-directory /dicom/received --sort-on-study-uid prefix --filename-extension .dcm` 실행 |
 | `worklist` | `mwl-server` | `wlmscpfs` | `scripts/generate-worklist.sh`로 `/dicom/worklist/${WLM_AE_TITLE}/` 아래 `.wl` 항목 및 필수 `lockfile`을 생성한 뒤 `wlmscpfs -dfp /dicom/worklist --disable-file-reject` 실행 |
 | `test-client` | `test-client` | `sleep infinity` | 이전 준비 플래그 제거 후 호스트 바인드 `./data`에 합성 테스트 데이터를 생성하고 `/tmp/dcmtk-test-client.ready`를 만든 뒤 `docker compose exec` 대기 |
@@ -88,8 +88,8 @@ category: "ARCH"
 
 | 서비스 | AE Title | 호스트 포트 | 내부 포트 | 사용자 | 네임드 볼륨 | 헬스체크 |
 |--------|----------|-------------|-----------|--------|-------------|----------|
-| `pacs-server` | `DCMTK_PACS` | `11112` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `pacs-data:/dicom/db` | `echoscu` (TLS 시 `openssl s_client` mTLS; 제한 모드 시 `nc -z`) |
-| `pacs-server-2` | `DCMTK_PAC2` | `11113` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `pacs2-data:/dicom/db` | `echoscu` (TLS 시 `openssl s_client` mTLS; 제한 모드 시 `nc -z`) |
+| `pacs-server` | `DCMTK_PACS` | `11112` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `pacs-data:/dicom/db` | `/usr/local/bin/healthcheck-pacs.sh` (`echoscu` 허용 모드 / `nc -z` 제한 평문 / `openssl s_client` mTLS `-verify_return_error` 및 SAN 검증; 오버레이 순서 무관) |
+| `pacs-server-2` | `DCMTK_PAC2` | `11113` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `pacs2-data:/dicom/db` | `/usr/local/bin/healthcheck-pacs.sh` (`echoscu` 허용 모드 / `nc -z` 제한 평문 / `openssl s_client` mTLS `-verify_return_error` 및 SAN 검증; 오버레이 순서 무관) |
 | `storescp-receiver` | `STORE_SCP` | `11114` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `received-data:/dicom/received` | `echoscu -aet HEALTHCHECK` (TLS 시 `+tls -rc`) |
 | `mwl-server` | `DCMTK_WLM` | `11115` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `worklist-data:/dicom/worklist` | `echoscu -aet HEALTHCHECK` |
 | `test-client` | `TEST_SCU` | *(없음)* | *(없음)* | `${HOST_UID:-10001}` (`10001` 그룹) | `received-data`, `pacs-data:ro`, `pacs2-data:ro` | `test -f /tmp/dcmtk-test-client.ready` |
@@ -130,8 +130,8 @@ category: "ARCH"
 
 | 오버레이 | 목적 | 동작 및 제약 |
 |----------|------|--------------|
-| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | 수신 DICOM mTLS 인증 | `scripts/gen-certs.sh`로 `flock` 보호 하에 X.509 v3 테스트 인증서(SAN/KU/EKU)를 생성하며, 임시 CA 개인키는 서명 직후 즉시 삭제되어 `tls-certs`나 `tls-client-certs`에 영구 저장되지 않습니다. `0600` `server-key.pem`은 `tls-certs`에 격리하고 `test-client`에는 `tls-client-certs`(`ca-cert.pem` 및 `0640` 클라이언트 키쌍)만 마운트하며, 만료 임박·기존 `ca-key.pem` 잔존·`TLS_SERVER_SAN` 변경 시 자동 재생성됩니다. PACS 헬스체크가 `openssl s_client`로 mTLS를 검증하므로 `docker-compose.restricted.yml`과 함께 결합 실행할 수 있습니다. `pacs-server`, `pacs-server-2`, `storescp-receiver`가 `+tls` / `+cf` / `-rc`로 기동하며(`--enable-tls` 또는 `--require-peer-cert` 미지원 시 즉시 실패), 송신 C-MOVE 서브오퍼레이션·`movescu`·`wlmscpfs`는 DCMTK 3.6.9에서 평문으로 유지됩니다. |
-| [`docker-compose.restricted.yml`](../docker-compose.restricted.yml) | Calling AE 화이트리스트 적용 | 양쪽 PACS를 `*-restricted.cfg.template`(`Peers = all_peers`)로 전환하고 Docker DNS 역조회(PTR) 일치를 위해 `container_name`을 고정하며 PACS 헬스체크를 `nc -z`로 변경합니다. `storescp-receiver`와 `mwl-server`는 모든 모드에서 열려 있습니다. |
+| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | 수신 DICOM mTLS 인증 | `scripts/gen-certs.sh`로 `flock` 보호 하에 X.509 v3 테스트 인증서(SAN/KU/EKU)를 생성하며, 임시 CA 개인키는 서명 직후 즉시 삭제되어 `tls-certs`나 `tls-client-certs`에 영구 저장되지 않습니다. `0600` `server-key.pem`은 `tls-certs`에 격리하고 `test-client`에는 `tls-client-certs`(`ca-cert.pem` 및 `0640` 클라이언트 키쌍)만 마운트하며, 만료 임박·기존 `ca-key.pem` 잔존·`TLS_SERVER_SAN` 변경 시 자동 재생성됩니다. 두 오버레이 모두 `healthcheck:`를 재정의하지 않고 [`scripts/healthcheck-pacs.sh`](../scripts/healthcheck-pacs.sh)가 `-verify_return_error` + SAN `-verify_hostname`/`-verify_ip`로 mTLS를 검증하므로, `docker-compose.restricted.yml`과 `docker-compose.tls.yml`을 어떤 `-f` 순서로 결합해도 `pacs-server`의 `180s` `start_period`를 유지한 채 안전하게 기동합니다. `pacs-server`, `pacs-server-2`, `storescp-receiver`가 `+tls` / `+cf` / `-rc`로 기동하며(`--enable-tls` 또는 `--require-peer-cert` 미지원 시 즉시 실패), 송신 C-MOVE 서브오퍼레이션·`movescu`·`wlmscpfs`는 DCMTK 3.6.9에서 평문으로 유지됩니다. |
+| [`docker-compose.restricted.yml`](../docker-compose.restricted.yml) | Calling AE 화이트리스트 적용 | 양쪽 PACS를 `*-restricted.cfg.template`(`Peers = all_peers`)로 전환하고 Docker DNS 역조회(PTR) 일치를 위해 `container_name`을 고정하며 `healthcheck:`는 재정의하지 않습니다(`docker-compose.yml`의 `scripts/healthcheck-pacs.sh`를 유지하여 결합 오버레이에서도 mTLS 검증과 `180s` `start_period`를 보존). `storescp-receiver`와 `mwl-server`는 모든 모드에서 열려 있습니다. |
 
 기존 컨테이너가 실행 중일 때 [`pacs.sh`](../pacs.sh)는 `com.docker.compose.project.config_files` 레이블(`resolve_stack_compose_files`)을 읽어 `up`, `reset`, `add-peer`는 `strict` 모드로, `down`과 `clean`은 `soft` 모드로 활성화된 오버레이를 유지해 종료 시 교착 상태 없이 동작합니다.
 
@@ -142,12 +142,12 @@ category: "ARCH"
 - **단일 진실 공급원**: [`scripts/fixture-manifest.sh`](../scripts/fixture-manifest.sh)가 `OID_ROOT`, 환자 정보, Study/Series UID 및 건수(CT 5, MR 6, CR 2 = 총 13개 인스턴스)를 정의하며, `scripts/generate-test-data.sh`(`perl` `pack()` 버퍼 생성)와 `scripts/generate-worklist.sh`가 이를 참조합니다.
 - **합성 PixelData**: [`scripts/pixel-data-profile.sh`](../scripts/pixel-data-profile.sh)는 `conservative`(CT 128x128, MR 128x128, CR 224x224) 및 `realistic`(CT 512x512, MR 256x256, CR 1024x1024) 프로파일을 제공합니다. 생성기는 `ct/`, `mr/`, `cr/` 폴더만 검사해 설정이 같으면 재사용하고 달라지면 자동 재생성합니다.
 - **CI 검증 구조**:
-  - [`host-tests.yml`](../.github/workflows/host-tests.yml): `scripts/tests/`의 호스트 Python 단위 테스트 실행
+  - [`host-tests.yml`](../.github/workflows/host-tests.yml): `scripts/tests/`의 호스트 Python 단위 테스트 실행(`test_ci_runtime_changes.py`, `test_entrypoint_recovery.py`, `test_healthcheck_pacs.py`, `test_pacs_cli.py`, `test_pacs_compose_files.py`, `test_readme_lint.py`, `test_wait_for_pacs.py`)
   - [`static-analysis.yml`](../.github/workflows/static-analysis.yml): `shellcheck`, `hadolint`, SHA256 검증된 `actionlint` 실행
   - [`doc-audit.yml`](../.github/workflows/doc-audit.yml): 해시 고정 Python 의존성(`--require-hashes --no-deps`) 및 40자 SHA 고정 액션을 사용해 `README.md`, `README.kr.md` 정책 검사 및 다이어그램을 검증합니다.
-  - [`test-isolation.yml`](../.github/workflows/test-isolation.yml): Trivy CVE 게이트(`CRITICAL,HIGH`) 및 SPDX SBOM을 포함한 공유 이미지를 한 번 빌드한 뒤 `scripts/ci_runtime_changes.py`로 변경 경로를 분류해 비기본 포트(`12012`), 동시/중단 저장 복구, conservative + realistic PixelData(`PIXEL_RANGE_CHECK=true` + C-GET), 단독 TLS 및 결합 `restricted + tls` 오버레이, 압축 구문, 제한 모드(부정/긍정), 동적 C-MOVE, `scripts/test-negative-verdicts.sh`, 라이브 `./pacs.sh` CLI 검사, 네이티브 `arm64` 런타임 스모크(`test-arm64-smoke`) 등 `amd64`·`arm64` 격리 Docker 잡을 실행합니다.
-  - [`security-scan.yml`](../.github/workflows/security-scan.yml): 주간 및 수동으로 네이티브 `amd64` + `arm64` 이미지 위생 검증, Trivy `CRITICAL,HIGH` 스캔, SPDX SBOM 생성, GitHub Code Scanning SARIF 업로드를 수행합니다.
-  - [`release-image.yml`](../.github/workflows/release-image.yml): `v*` 태그 시 네이티브 `amd64` + `arm64` 단일 빌드 후 위생 검증·Trivy 게이트·SPDX SBOM(`release-evidence-<arch>`) 생성·멀티아키 OCI 매니페스트 배포 및 GHCR SLSA provenance/SBOM 서명 증명을 발행합니다.
+  - [`test-isolation.yml`](../.github/workflows/test-isolation.yml): `.github/actions/verify-image-hygiene`(`dpkg-manifest-<arch>.txt` 캡처), Trivy CVE 게이트(`CRITICAL,HIGH`) 및 SPDX SBOM을 포함한 공유 이미지를 한 번 빌드한 뒤 `scripts/ci_runtime_changes.py`로 변경 경로를 분류해 비기본 포트(`12012`), 동시/중단/`pacs-server-2`/절단 `index.dat` 저장 복구, conservative + realistic PixelData(`PIXEL_RANGE_CHECK=true` + C-GET), 단독 TLS 및 결합 `restricted + tls` 오버레이(역순 `tls + restricted` 배치, 제한 모드 `./pacs.sh echo`, `test-tls-serving` 내 mTLS `protocol-coverage` 포함), 압축 구문, 제한 모드(부정/긍정), 동적 C-MOVE, `scripts/test-negative-verdicts.sh`, 라이브 `./pacs.sh` CLI 검사, 네이티브 `arm64` 런타임 스모크(`test-arm64-smoke`) 등 `amd64`·`arm64` 격리 Docker 잡을 실행합니다.
+  - [`security-scan.yml`](../.github/workflows/security-scan.yml): `main` 푸시, 주간 일정 및 수동 실행으로 네이티브 `amd64` + `arm64` `.github/actions/verify-image-hygiene` 위생 검증 및 `dpkg-manifest-<arch>.txt` 수집, Trivy `CRITICAL,HIGH` 스캔, SPDX SBOM 생성, GitHub Code Scanning SARIF 업로드를 수행합니다.
+  - [`release-image.yml`](../.github/workflows/release-image.yml): `v*` 태그 시 네이티브 `amd64` + `arm64` 단일 빌드 후 `.github/actions/verify-image-hygiene`·`dpkg-manifest-<arch>.txt` 수집·Trivy 게이트·Code Scanning SARIF(`trivy-dcmtk-docker-<arch>`) 업로드·SPDX SBOM(`release-evidence-<arch>`) 생성·멀티아키 OCI 매니페스트 배포 및 GHCR SLSA provenance/SBOM 서명 증명을 발행합니다.
 
 ---
 
