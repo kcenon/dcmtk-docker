@@ -59,7 +59,9 @@ expect_failure echo-overflow-port \
 
 # 3. Zero-match C-FIND, MWL, and C-MOVE verdicts must fail when the negative query
 # targets an unknown Called AE (Association Rejected), never passing as "0 matches".
-PROBE=$(docker compose exec -T test-client mktemp -d /tmp/neg-verdict-bin-XXXXXX)
+# /tmp tmpfs is mounted noexec, so place executable wrapper probes under
+# /dicom/testdata and remove them on cleanup.
+PROBE=$(docker compose exec -T test-client mktemp -d /dicom/testdata/.neg-verdict-bin-XXXXXX)
 docker compose exec -T test-client bash -s "${PROBE}" <<'WRAPPERS'
 set -euo pipefail
 dir="$1"

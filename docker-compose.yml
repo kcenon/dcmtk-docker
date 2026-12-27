@@ -16,7 +16,7 @@ services:
       - ALL
     read_only: true
     tmpfs:
-      - /tmp:size=64m,nosuid,nodev
+      - /tmp:size=64m,nosuid,nodev,noexec
     environment:
       - ROLE=pacs-server
       - DICOM_TRANSFER_SYNTAX=${DICOM_TRANSFER_SYNTAX:-uncompressed}
@@ -79,7 +79,7 @@ services:
       - ALL
     read_only: true
     tmpfs:
-      - /tmp:size=64m,nosuid,nodev
+      - /tmp:size=64m,nosuid,nodev,noexec
     environment:
       - ROLE=pacs-server
       - DICOM_TRANSFER_SYNTAX=${DICOM_TRANSFER_SYNTAX:-uncompressed}
@@ -129,7 +129,7 @@ services:
       - ALL
     read_only: true
     tmpfs:
-      - /tmp:size=64m,nosuid,nodev
+      - /tmp:size=64m,nosuid,nodev,noexec
     environment:
       - ROLE=storescp
       - DICOM_TRANSFER_SYNTAX=${DICOM_TRANSFER_SYNTAX:-uncompressed}
@@ -165,7 +165,7 @@ services:
       - ALL
     read_only: true
     tmpfs:
-      - /tmp:size=64m,nosuid,nodev
+      - /tmp:size=64m,nosuid,nodev,noexec
     environment:
       - ROLE=worklist
       - AE_TITLE=${WLM_AE_TITLE:-DCMTK_WLM}
@@ -206,7 +206,7 @@ services:
       - ALL
     read_only: true
     tmpfs:
-      - /tmp:size=256m,nosuid,nodev
+      - /tmp:size=256m,nosuid,nodev,noexec
     mem_limit: ${DICOM_MEM_LIMIT:-512m}
     cpus: ${DICOM_CPUS:-1.0}
     environment:
