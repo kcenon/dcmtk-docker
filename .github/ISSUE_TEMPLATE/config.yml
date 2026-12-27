@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a Security Vulnerability
+    url: https://github.com/kcenon/dcmtk-docker/security/advisories/new
+    about: Use private security advisories (see SECURITY.md) instead of public issues for security vulnerabilities.

@@ -35,11 +35,18 @@ immutable, verified release boundary.
    git tag -a vX.Y.Z -m "Release X.Y.Z"
    git push origin vX.Y.Z
    ```
-   Pushing `vX.Y.Z` triggers `.github/workflows/release-image.yml`, which builds
-   the image, gates on Trivy (`CRITICAL,HIGH`, `ignore-unfixed: true`), generates
-   an SPDX SBOM artifact (`release-sbom`), and publishes signed provenance/SBOM
-   attestations and OCI tags (`X.Y.Z`, `X.Y`, `latest`, `sha-<short>`) to
-   `ghcr.io/kcenon/dcmtk-docker`.
+   Pushing `vX.Y.Z` triggers `.github/workflows/release-image.yml`, which performs
+   a native single-build scan-then-push flow on both `linux/amd64` and
+   `linux/arm64` (`ubuntu-latest` and `ubuntu-24.04-arm`): each architecture
+   image is built once with OCI labels, checked for container hygiene, scanned
+   by Trivy (full `CRITICAL,HIGH` report logged; fixable `CRITICAL,HIGH` gated),
+   exported with an SPDX SBOM artifact (`release-evidence-<arch>`), pushed to
+   `ghcr.io/kcenon/dcmtk-docker` by exact scanned digest, and signed with
+   GitHub Artifact Attestations (`actions/attest-build-provenance` +
+   `actions/attest-sbom`). `publish-manifest` then assembles the multi-arch OCI
+   index under `vX.Y.Z`, `X.Y.Z`, `X.Y`, `latest`, and `sha-<short>` and signs
+   index provenance (verifiable with
+   `gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker:vX.Y.Z --owner kcenon`).
 6. **Publish GitHub Release & verify**: create the GitHub Release for `vX.Y.Z`
    matching `CHANGELOG.md` notes and verify the `Release OCI Image` workflow
    succeeds.
@@ -70,12 +77,18 @@ digest rather than an unmerged feature commit:
   attribution is permitted.
 
 > **Protection status:** `main` and `develop` require pull requests before
-> merging, enforce `strict: true` (branch must be up to date), and forbid
-> force-pushes and branch deletion.
+> merging, enforce `strict: true` (branch must be up to date), enforce rules for
+> administrators (`enforce_admins: true`), require conversation resolution
+> (`required_conversation_resolution: true`), forbid force-pushes and branch
+> deletion, and pair with `.github/CODEOWNERS` ownership rules. GitHub Actions
+> enforces `sha_pinning_required: true` across the repository.
 >
-> **Required checks:** `develop` and `main` require all checks from `Test Isolation`
-> and `Host tests`, plus `GitGuardian Security Checks`. `Documentation Audit`,
-> `Static Analysis` (`shellcheck`, `hadolint`, SHA256-verified `actionlint`), and
+> **Required checks (31 contexts):** `develop` and `main` require every check from
+> `Test Isolation` (including `build shared CI image` and
+> `test-protocol-coverage.sh (isolated)`), `Host tests` (`host-tests`),
+> `Static Analysis` (`shellcheck`, `hadolint`, and SHA256-verified +
+> SHA-pin-checked `actionlint`), `Documentation Audit`, and
+> `GitGuardian Security Checks`. `Scheduled Security Scan` and
 > `Release OCI Image` run automatically on their configured triggers. Do not
 > rename or drop existing `Test Isolation` job display `name:` strings without
 > updating branch protection in sync. Inspect live rules with
@@ -89,4 +102,5 @@ git describe --tags origin/main             # vX.Y.Z
 git show main:LICENSE | head -n 5           # present
 gh issue list --state open                  # milestone issues closed
 gh run list -w "Release OCI Image" -L 1     # completed / success
+gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker:vX.Y.Z --owner kcenon
 ```

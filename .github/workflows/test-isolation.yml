@@ -58,6 +58,30 @@ jobs:
         id: build
         if: needs.changes.outputs.runtime == 'true'
         run: docker build -t dcmtk-docker:ci .
+      - name: Verify container image hygiene
+        if: needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
+        run: |
+          docker run --rm --entrypoint sh dcmtk-docker:ci -c '
+            set -eu
+            test "$(id -u)" = "10001"
+            test "$(id -g)" = "10001"
+            test "$(readlink -f /usr/bin/dcmqrscp)" = "/usr/local/bin/dcmqrscp"
+            test "$(stat -c "%u:%g" /etc/dcmtk)" = "0:0"
+            test "$(stat -c "%u:%g" /dicom)" = "10001:10001"
+            for f in ci_runtime_changes.py readme_lint.py test-load-verdict.sh test-negative-verdicts.sh test-storage-recovery.sh; do
+              test ! -e "/usr/local/bin/${f}"
+            done
+          '
+      - name: Report all CRITICAL and HIGH CVEs (including unfixed)
+        if: needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'image'
+          image-ref: 'dcmtk-docker:ci'
+          format: 'table'
+          exit-code: '0'
+          ignore-unfixed: false
+          severity: 'CRITICAL,HIGH'
       - name: Scan image for CRITICAL and HIGH CVEs
         if: needs.changes.outputs.runtime == 'true' && steps.build.outcome == 'success'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -133,14 +157,14 @@ jobs:
         if: needs.changes.outputs.runtime == 'true'
         run: |
           cp env.default .env
-          docker compose up -d --no-build --wait --wait-timeout 120
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose up -d --no-build --wait --wait-timeout 120
       - name: Run real CLI suites on the configured port
         if: needs.changes.outputs.runtime == 'true'
         run: ./pacs.sh test all
       - name: Verify restricted overlay on the configured port
         if: needs.changes.outputs.runtime == 'true'
         run: |
-          docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml up -d --no-build --wait --wait-timeout 120
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml up -d --no-build --wait --wait-timeout 120
           docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml exec -T test-client /tests/test-restricted-mode.sh
           docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml exec -T test-client /tests/test-find.sh
           docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.restricted.yml exec -T test-client /tests/test-move.sh
@@ -181,7 +205,7 @@ jobs:
         if: needs.changes.outputs.runtime == 'true'
         run: |
           cp env.default .env
-          docker compose up -d --no-build --wait --wait-timeout 120
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose up -d --no-build --wait --wait-timeout 120
       - name: Verify concurrency, bidirectional transfer, and recovery
         if: needs.changes.outputs.runtime == 'true'
         run: bash scripts/test-storage-recovery.sh
@@ -223,6 +247,7 @@ jobs:
           - test-adhoc-peers.sh
           - test-transfer-syntax.sh
           - test-load-smoke.sh
+          - test-protocol-coverage.sh
     steps:
       - name: Require a successful path decision and image build
         env:
@@ -293,7 +318,7 @@ jobs:
           cp env.default .env
           sed -i 's/^GENERATE_PIXEL_DATA=.*/GENERATE_PIXEL_DATA=true/' .env
           grep '^GENERATE_PIXEL_DATA=true' .env
-          docker compose up -d --no-build
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose up -d --no-build
       - uses: ./.github/actions/wait-for-scps
         if: needs.changes.outputs.runtime == 'true'
       - name: Run test-pixeldata.sh
@@ -312,7 +337,7 @@ jobs:
         run: |
           sed -i 's/^PIXEL_DATA_PROFILE=.*/PIXEL_DATA_PROFILE=realistic/' .env
           grep '^PIXEL_DATA_PROFILE=realistic' .env
-          docker compose up -d --no-build --force-recreate
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose up -d --no-build --force-recreate
       - uses: ./.github/actions/wait-for-scps
         if: needs.changes.outputs.runtime == 'true'
       - name: Run realistic PixelData + range check + C-GET round-trip
@@ -442,6 +467,28 @@ jobs:
           test ! -d data/mr
           test ! -d data/cr
           test -f data/dicom-templates/ct-template.dump
+      - name: Verify non-root, cap_drop ALL, and read-only rootfs on all 5 services
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          for svc in pacs-server pacs-server-2 storescp-receiver mwl-server test-client; do
+            cid=$(docker compose ps -q "$svc")
+            test -n "$cid"
+            ro=$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$cid")
+            caps=$(docker inspect -f '{{.HostConfig.CapDrop}}|{{.HostConfig.CapAdd}}' "$cid")
+            uid=$(docker compose exec -T "$svc" id -u)
+            tmp_opts=$(docker compose exec -T "$svc" awk '$2 == "/tmp" {print $4}' /proc/mounts)
+            echo "${svc}: ReadonlyRootfs=${ro} caps=${caps} uid=${uid} tmp=${tmp_opts}"
+            test "$ro" = "true"
+            grep -q '\[ALL\]' <<<"$caps"
+            case "${caps#*|}" in
+              "[]"|"<no value>"|"") ;;
+              *) echo "ERROR: unexpected CapAdd on ${svc}: ${caps}"; exit 1 ;;
+            esac
+            test "$uid" -ne 0
+            grep -q 'noexec' <<<"$tmp_opts"
+            grep -q 'nosuid' <<<"$tmp_opts"
+            grep -q 'nodev' <<<"$tmp_opts"
+          done
       - name: Dump logs on failure
         if: needs.changes.outputs.runtime == 'true' && failure()
         run: |
@@ -492,7 +539,7 @@ jobs:
           cp env.default .env
           sed -i 's/^EXTRA_PEERS=.*/EXTRA_PEERS=adhoc=ADHOC_SCP:storescp-receiver:11112/' .env
           grep '^EXTRA_PEERS=adhoc=ADHOC_SCP:storescp-receiver:11112' .env
-          docker compose up -d --no-build
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose up -d --no-build
       - uses: ./.github/actions/wait-for-scps
         if: needs.changes.outputs.runtime == 'true'
       - name: C-MOVE to the EXTRA_PEERS-only destination and verify arrival
@@ -536,7 +583,7 @@ jobs:
         if: needs.changes.outputs.runtime == 'true'
         run: |
           cp env.default .env
-          docker compose up -d --no-build
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose up -d --no-build
       - uses: ./.github/actions/wait-for-scps
         if: needs.changes.outputs.runtime == 'true'
       - name: Assert test-tls.sh skips on the cleartext stack
@@ -554,6 +601,7 @@ jobs:
           qr=$(probe 'dcmqrscp --help 2>&1 | grep -c -- --enable-tls || true')
           qr_rc=$(probe 'dcmqrscp --help 2>&1 | grep -c -- --require-peer-cert || true')
           st=$(probe 'storescp --help 2>&1 | grep -c -- --enable-tls || true')
+          st_rc=$(probe 'storescp --help 2>&1 | grep -c -- --require-peer-cert || true')
           ec=$(probe 'echoscu --help 2>&1 | grep -c -- --enable-tls || true')
           fn=$(probe 'findscu --help 2>&1 | grep -c -- --enable-tls || true')
           gt=$(probe 'getscu --help 2>&1 | grep -c -- --enable-tls || true')
@@ -563,11 +611,12 @@ jobs:
           echo "dcmqrscp --enable-tls lines: $qr (expected 1 or more)"
           echo "dcmqrscp --require-peer-cert lines: $qr_rc (expected 1 or more)"
           echo "storescp --enable-tls lines: $st (expected 1 or more)"
+          echo "storescp --require-peer-cert lines: $st_rc (expected 1 or more)"
           echo "echoscu --enable-tls lines: $ec (expected 1 or more)"
           echo "findscu --enable-tls lines: $fn (expected 1 or more)"
           echo "getscu --enable-tls lines: $gt (expected 1 or more)"
           echo "dcmtk codec tools: $codecs (expected 6)"
-          if [ "$qr" -ge 1 ] && [ "$qr_rc" -ge 1 ] && [ "$st" -ge 1 ] && [ "$ec" -ge 1 ] && [ "$fn" -ge 1 ] && [ "$gt" -ge 1 ] && [ "$mv" -eq 0 ] && [ "$wl" -eq 0 ] && [ "$codecs" -eq 6 ]; then
+          if [ "$qr" -ge 1 ] && [ "$qr_rc" -ge 1 ] && [ "$st" -ge 1 ] && [ "$st_rc" -ge 1 ] && [ "$ec" -ge 1 ] && [ "$fn" -ge 1 ] && [ "$gt" -ge 1 ] && [ "$mv" -eq 0 ] && [ "$wl" -eq 0 ] && [ "$codecs" -eq 6 ]; then
             echo "OK: the documented DCMTK facts hold"
           else
             echo "ERROR: a documented DCMTK fact changed; update the TLS and codec statements (#104)"
@@ -608,12 +657,20 @@ jobs:
         if: needs.changes.outputs.runtime == 'true'
         run: |
           cp env.default .env
-          docker compose up -d --no-build
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" EXTRA_PEERS='outbound=OUTBOUND_SCP:test-client:11112' docker compose up -d --no-build
       - uses: ./.github/actions/wait-for-scps
         if: needs.changes.outputs.runtime == 'true'
       - name: Run test-restricted-mode.sh against the restricted overlay
         if: needs.changes.outputs.runtime == 'true'
         run: docker compose exec -T test-client /tests/test-restricted-mode.sh
+      - name: Verify EXTRA_PEERS does not widen restricted inbound whitelist
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          rc=0
+          out=$(docker compose exec -T test-client echoscu -aet OUTBOUND_SCP -aec DCMTK_PACS -to 5 pacs-server "${DICOM_PORT:-11112}" 2>&1) || rc=$?
+          echo "$out"
+          test "$rc" -ne 0
+          grep -Eqi 'Association Rejected|BadAEService|Rejected' <<<"$out"
       - uses: ./.github/actions/wipe-pacs-storage
         if: needs.changes.outputs.runtime == 'true'
       - name: Run whitelisted positive workflows under the restricted overlay
@@ -663,10 +720,18 @@ jobs:
         if: needs.changes.outputs.runtime == 'true'
         run: |
           cp env.default .env
-          docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.tls.yml up -d --no-build --wait --wait-timeout 120
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.tls.yml up -d --no-build --wait --wait-timeout 120
       - name: Verify secure C-ECHO and plaintext rejection
         if: needs.changes.outputs.runtime == 'true'
         run: docker compose -f docker-compose.yml -f docker-compose.ci-image.yml -f docker-compose.tls.yml exec -T test-client /tests/test-tls.sh
+      - name: Verify live CLI on TLS stack (pacs.sh test tls and pacs.sh echo)
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          ./pacs.sh test tls
+          ./pacs.sh echo
+          ./pacs.sh echo localhost 11113
+          ./pacs.sh echo 127.0.0.1 11114
+          ./pacs.sh echo localhost 11115
       - name: Keep TLS when add-peer recreates the PACS (#136)
         if: needs.changes.outputs.runtime == 'true'
         # The stack was started with -f flags and COMPOSE_FILE is unset, as in
@@ -730,13 +795,15 @@ jobs:
       - name: Verify TLS without any PACS services
         if: needs.changes.outputs.runtime == 'true'
         run: |
-          docker compose run --name tls-runtime-test --no-deps -T \
-            -e ROLE=custom -e GENERATE_TEST_DATA=false test-client /tests/test-tls-runtime.sh
-      - name: Collect runtime TLS evidence
-        if: needs.changes.outputs.runtime == 'true' && always()
-        run: |
-          docker logs tls-runtime-test > tls-runtime.log 2>&1
-          docker cp tls-runtime-test:/tmp tls-runtime-evidence
+          mkdir -p tls-runtime-evidence
+          rc=0
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose run --rm --no-deps -T \
+            -v "$PWD/tls-runtime-evidence:/dicom/worklist" \
+            -e TLS_EVIDENCE_DIR=/dicom/worklist \
+            -e ROLE=custom -e GENERATE_TEST_DATA=false test-client /tests/test-tls-runtime.sh \
+            > tls-runtime.log 2>&1 || rc=$?
+          cat tls-runtime.log
+          exit "$rc"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: needs.changes.outputs.runtime == 'true' && always()
         with:
@@ -782,7 +849,7 @@ jobs:
         if: needs.changes.outputs.runtime == 'true'
         run: |
           cp env.default .env
-          docker compose up -d --no-build --wait --wait-timeout 120
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose up -d --no-build --wait --wait-timeout 120
       - name: Run all suites including compressed round trip
         if: needs.changes.outputs.runtime == 'true'
         run: ./pacs.sh test all
@@ -791,7 +858,7 @@ jobs:
         env:
           DICOM_MOVE_TRANSFER_SYNTAX: ${{ matrix.syntax }}
         run: |
-          docker compose up -d --no-build --wait --wait-timeout 120
+          HOST_UID="$(id -u)" HOST_GID="$(id -g)" docker compose up -d --no-build --wait --wait-timeout 120
           docker compose exec -T test-client /tests/test-transfer-syntax.sh
       - name: Collect transfer syntax evidence
         if: needs.changes.outputs.runtime == 'true' && always()

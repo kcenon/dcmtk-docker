@@ -1,0 +1,9 @@
+# Default code owner across the repository and critical paths
+* @kcenon
+/.github/ @kcenon
+/Dockerfile @kcenon
+/patches/ @kcenon
+/scripts/ @kcenon
+/config/ @kcenon
+/SECURITY.md @kcenon
+/RELEASE.md @kcenon

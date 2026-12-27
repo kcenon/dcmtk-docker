@@ -59,12 +59,22 @@ expect_failure echo-overflow-port \
 
 # 3. Zero-match C-FIND, MWL, and C-MOVE verdicts must fail when the negative query
 # targets an unknown Called AE (Association Rejected), never passing as "0 matches".
-PROBE=$(docker compose exec -T test-client mktemp -d /tmp/neg-verdict-bin-XXXXXX)
+# /tmp tmpfs is mounted noexec, so place executable wrapper probes under
+# /dicom/testdata and remove them on cleanup.
+PROBE=$(docker compose exec -T test-client mktemp -d /dicom/testdata/.neg-verdict-bin-XXXXXX)
 docker compose exec -T test-client bash -s "${PROBE}" <<'WRAPPERS'
 set -euo pipefail
 dir="$1"
 cat > "${dir}/findscu" <<'EOF'
 #!/usr/bin/env bash
+if [ "${NEG_ABORT_PAT001:-false}" = "true" ]; then
+    for a in "$@"; do
+        if [ "$a" = "PatientID=PAT001" ]; then
+            printf 'I: Find Response: 1 (Pending)\nE: Injected association abort before Final Find Response\n' >&2
+            exit 1
+        fi
+    done
+fi
 inject=false
 for a in "$@"; do
     case "$a" in
@@ -131,6 +141,11 @@ expect_failure move-zero-bad-ae \
     '[FAIL] C-MOVE: nonexistent study (unexpected status' \
     docker compose exec -T -e "PATH=${PROBE_PATH}" test-client bash /tests/test-move.sh
 
+expect_failure find-positive-aborted \
+    '[FAIL] C-FIND: specific patient PAT001 (STUDY level)' \
+    docker compose exec -T -e "PATH=${PROBE_PATH}" -e 'NEG_ABORT_PAT001=true' \
+    test-client bash /tests/test-find.sh
+
 docker compose exec -T test-client rm -rf "${PROBE}"
 PROBE=""
 
@@ -142,7 +157,8 @@ dir="$1"
 cp /tests/test-all.sh "${dir}/test-all.sh"
 for s in test-echo.sh test-store.sh test-find.sh test-move.sh test-get.sh \
          test-pixeldata.sh test-worklist.sh test-adhoc-peers.sh \
-         test-adhoc-cmove.sh test-transfer-syntax.sh test-load-smoke.sh test-tls.sh; do
+         test-adhoc-cmove.sh test-transfer-syntax.sh test-load-smoke.sh \
+         test-protocol-coverage.sh test-tls.sh; do
     printf '#!/bin/sh\necho "[PASS] stub %s"\n' "$s" > "${dir}/${s}"
     chmod 0755 "${dir}/${s}"
 done

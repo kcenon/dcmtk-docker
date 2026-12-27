@@ -49,13 +49,23 @@ echo ""
 # ── Tests ─────────────────────────────────────────────
 
 # Test 1: Store a single CT image
-SINGLE_CT=$(find "${TEST_DATA_DIR}/ct" -name "*.dcm" 2>/dev/null | head -1)
-if [ -n "${SINGLE_CT}" ]; then
-    run_test "single CT image to pacs-server" "C-STORE" \
-        storescu -aet "${MY_AE}" -aec "${PACS_AE}" \
-            "${PACS_HOST}" "${PACS_PORT}" "${SINGLE_CT}" || true
+SINGLE_CT=$(find "${TEST_DATA_DIR}/ct" -name "*.dcm" 2>/dev/null | sort | head -1)
+TEST_TOTAL=$((TEST_TOTAL + 1))
+if [ -z "${SINGLE_CT}" ]; then
+    print_fail "C-STORE: single CT image (no CT files found)"
+    TEST_FAILED=$((TEST_FAILED + 1))
 else
-    print_skip "C-STORE: single CT image (no CT files found)"
+    single_rc=0
+    single_out=$(storescu -v -aet "${MY_AE}" -aec "${PACS_AE}" \
+        "${PACS_HOST}" "${PACS_PORT}" "${SINGLE_CT}" 2>&1) || single_rc=$?
+    if [ "${single_rc}" -eq 0 ] && grep -Eq 'Store Response.*Success' <<<"${single_out}"; then
+        print_pass "C-STORE: single CT image to pacs-server"
+        TEST_PASSED=$((TEST_PASSED + 1))
+    else
+        print_fail "C-STORE: single CT image to pacs-server (rc=${single_rc})"
+        print_verbose "${single_out}"
+        TEST_FAILED=$((TEST_FAILED + 1))
+    fi
 fi
 
 # Test 2: Store all CT images

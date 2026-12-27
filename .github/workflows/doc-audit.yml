@@ -5,25 +5,51 @@ name: Documentation Audit
 on:
   pull_request:
     branches: [develop, main]
-    paths:
-      - 'README.md'
-      - 'README.kr.md'
-      - 'AGENTS.md'
-      - 'CLAUDE.md'
-      - 'VERSION'
-      - 'docs/**'
-      - 'scripts/readme_lint.py'
-      - 'scripts/tests/**'
-      - '.github/workflows/**'
+  push:
+    branches: [develop, main]
   workflow_dispatch:
 
 permissions:
   contents: read
-  pull-requests: write
 
 jobs:
   audit:
-    uses: kcenon/common_system/.github/workflows/reusable-doc-audit.yml@ddd690782e53f5a30f47fb80aa7818c6630547cd # main
-    with:
-      readme-files: 'README.md README.kr.md'
-      common-system-ref: ddd690782e53f5a30f47fb80aa7818c6630547cd
+    name: Documentation Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout target repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: target
+      - name: Checkout common_system documentation tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: kcenon/common_system
+          ref: ddd690782e53f5a30f47fb80aa7818c6630547cd
+          path: common_system_tools
+          sparse-checkout: |
+            tools/doc-audit
+            tools/diagram-gen
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install pyyaml
+      - name: Test and lint READMEs
+        working-directory: target
+        run: |
+          if [ -d scripts/tests ] && ls scripts/tests/test_readme_lint*.py >/dev/null 2>&1; then
+            python3 -m unittest discover -s scripts/tests -p 'test_readme_lint.py'
+          fi
+          python3 scripts/readme_lint.py README.md README.kr.md
+      - name: Lint SVG diagrams
+        run: |
+          if [ -d target/docs/assets/diagrams ]; then
+            python3 common_system_tools/tools/diagram-gen/cli.py lint target
+          fi
+      - name: Run full documentation audit
+        run: |
+          cp -r common_system_tools/tools/doc-audit "$RUNNER_TEMP/doc_audit"
+          PYTHONPATH="$RUNNER_TEMP" python3 -m doc_audit target --format markdown

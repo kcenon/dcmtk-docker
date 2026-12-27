@@ -97,6 +97,17 @@ start_pacs_server() {
     # Create storage directory for this AE
     mkdir -p "${STORAGE_DIR}/${AE_TITLE}"
 
+    # Remove 0-byte crash-orphan .dcm files left by mid-transfer kills before
+    # dcmqridx/dcmqrscp touches the database directory.
+    local orphans_removed=0 orphan_file
+    while IFS= read -r -d '' orphan_file; do
+        rm -f "${orphan_file}"
+        orphans_removed=$((orphans_removed + 1))
+    done < <(find "${STORAGE_DIR}/${AE_TITLE}" -maxdepth 1 -type f -name '*.dcm' -size 0 -print0 2>/dev/null || true)
+    if [ "${orphans_removed}" -gt 0 ]; then
+        log_warn "Removed ${orphans_removed} zero-byte crash-orphan .dcm file(s) from ${STORAGE_DIR}/${AE_TITLE}"
+    fi
+
     # Process config template with an explicit variable allowlist.
     if [ -f "${CONFIG_TEMPLATE}" ]; then
         log_info "Processing config template: ${CONFIG_TEMPLATE}"
@@ -118,7 +129,9 @@ start_pacs_server() {
     # editing the template or rebuilding. See scripts/inject-extra-peers.sh.
     if [ -n "${EXTRA_PEERS:-}" ] && [ -x /usr/local/bin/inject-extra-peers.sh ]; then
         log_info "Injecting ad-hoc C-MOVE peers: ${EXTRA_PEERS}"
-        /usr/local/bin/inject-extra-peers.sh /tmp/dcmqrscp.cfg
+        EXTRA_PEERS_ALLOW_INBOUND="${EXTRA_PEERS_ALLOW_INBOUND:-false}" \
+        EXTRA_PEERS_STRICT="${EXTRA_PEERS_STRICT:-true}" \
+            /usr/local/bin/inject-extra-peers.sh /tmp/dcmqrscp.cfg
     fi
 
     # Security check: warn if rendered config uses 'ANY' Peers
@@ -152,19 +165,30 @@ start_pacs_server() {
             elif [ ! -x /usr/local/bin/generate-test-data.sh ]; then
                 log_info "generate-test-data.sh not found, skipping seed generation"
             else
+                if [ -n "${current_sig}" ]; then
+                    log_info "Seed signature changed (${current_sig} -> ${sig}); rebuilding seed fixtures and index.dat..."
+                    rm -rf "${seed_dir}"
+                    rm -f "${STORAGE_DIR}/${AE_TITLE}/index.dat"
+                fi
                 log_info "Generating synthetic seed fixtures into ${seed_dir}..."
                 /usr/local/bin/generate-test-data.sh "${seed_dir}"
                 local dcm_count
-                dcm_count=$(find "${seed_dir}" -name "*.dcm" 2>/dev/null | wc -l)
-                if [ "$dcm_count" -gt 0 ]; then
-                    log_info "Registering ${dcm_count} seed DICOM files with PACS database..."
-                    if find "${seed_dir}" -name "*.dcm" -exec \
-                            dcmqridx "${STORAGE_DIR}/${AE_TITLE}" {} + 2>/dev/null; then
-                        printf '%s\n' "${sig}" > "$marker"
-                        log_info "Indexing complete; marker signature written to ${marker}"
-                    else
-                        log_warn "dcmqridx returned non-zero; marker not updated (will retry next start)"
-                    fi
+                dcm_count=$(find "${seed_dir}" -type f -name "*.dcm" 2>/dev/null | wc -l | tr -d ' ')
+                if [ "$dcm_count" -eq 0 ]; then
+                    log_error "Seed generator produced 0 DICOM files in ${seed_dir}"
+                    exit 1
+                fi
+                log_info "Registering DICOM files with PACS database (${dcm_count} seed files)..."
+                if find "${STORAGE_DIR}/${AE_TITLE}" -type f -name "*.dcm" -exec \
+                        dcmqridx "${STORAGE_DIR}/${AE_TITLE}" {} + >/tmp/dcmqridx.err 2>&1; then
+                    rm -f /tmp/dcmqridx.err
+                    printf '%s\n' "${sig}" > "$marker"
+                    log_info "Indexing complete; marker signature written to ${marker}"
+                else
+                    log_error "dcmqridx failed while indexing ${STORAGE_DIR}/${AE_TITLE}:"
+                    cat /tmp/dcmqridx.err >&2 || true
+                    rm -f /tmp/dcmqridx.err
+                    exit 1
                 fi
             fi
         fi
@@ -207,7 +231,36 @@ start_storescp() {
     configure_transfer_syntax
     log_info "Starting Store SCP: AE_TITLE=${AE_TITLE}, PORT=${DICOM_PORT}"
 
+    umask 0002
     mkdir -p "${STORAGE_DIR}"
+    chmod 2775 "${STORAGE_DIR}" 2>/dev/null || true
+
+    if [ "${TLS_ENABLED:-false}" = "true" ]; then
+        local scp_help
+        scp_help=$(storescp --help 2>&1 || true)
+        if [[ "$scp_help" == *--enable-tls* ]] && [[ "$scp_help" == *--require-peer-cert* ]]; then
+            local cert_dir="${TLS_CERT_DIR:-/dicom/certs}"
+            local client_cert_dir="${TLS_CLIENT_CERT_DIR:-${cert_dir}}"
+            if [ -x /usr/local/bin/gen-certs.sh ]; then
+                /usr/local/bin/gen-certs.sh "${cert_dir}" "${client_cert_dir}"
+            fi
+            log_info "Starting storescp with mTLS (-rc) on port ${DICOM_PORT}..."
+            exec storescp --log-level "${DCMTK_LOG_LEVEL}" \
+                "${INCOMING_TS[@]}" \
+                +tls "${cert_dir}/server-key.pem" "${cert_dir}/server-cert.pem" \
+                +cf "${cert_dir}/ca-cert.pem" -rc \
+                --output-directory "${STORAGE_DIR}" \
+                --aetitle "${AE_TITLE}" \
+                --sort-on-study-uid prefix \
+                --filename-extension .dcm \
+                "${DICOM_PORT}"
+        else
+            log_error "TLS_ENABLED=true, but this storescp lacks required TLS options (--enable-tls / --require-peer-cert)."
+            log_error "Use DCMTK 3.6.9 or later built with OpenSSL, or unset TLS_ENABLED for cleartext."
+            log_error "Refusing to start: a receiver asked to serve TLS must not silently fall back to plaintext."
+            exit 1
+        fi
+    fi
 
     log_info "Starting storescp on port ${DICOM_PORT}..."
     exec storescp --log-level "${DCMTK_LOG_LEVEL}" \
@@ -224,6 +277,11 @@ start_test_client() {
     # A restarted container must not reuse readiness from its previous run.
     rm -f /tmp/dcmtk-test-client.ready
     log_info "Starting test client: AE_TITLE=${AE_TITLE}"
+
+    if [ "${GENERATE_TEST_DATA}" = "true" ] && [ ! -w "${TEST_DATA_DIR}" ]; then
+        log_error "${TEST_DATA_DIR} is not writable by uid $(id -u). On Linux, start via './pacs.sh up' or set HOST_UID=\$(id -u) HOST_GID=\$(id -g)."
+        exit 1
+    fi
 
     # Generate test data if enabled
     maybe_generate_test_data

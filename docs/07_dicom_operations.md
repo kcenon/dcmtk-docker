@@ -154,3 +154,17 @@ HostTable END
 ```
 
 Then rebuild: `docker compose up -d --build pacs-server`
+
+## Protocol Capability Matrix and Boundaries
+
+Verified DICOM capabilities across `dcmqrscp`, `storescp`, `wlmscpfs`, and SCU clients (`tests/test-find.sh`, `tests/test-move.sh`, `tests/test-get.sh`, `tests/test-protocol-coverage.sh`, `tests/test-transfer-syntax.sh`, `tests/test-tls.sh`):
+
+| Area | Verified Scope | Boundary / Unsupported Notes |
+|------|----------------|------------------------------|
+| Query/Retrieve Models | Patient Root (`-P`: PATIENT/STUDY/SERIES/IMAGE) and Study Root (`-S`: STUDY/SERIES/IMAGE) | `dcmqrscp` drops `ModalitiesInStudy` at `STUDY` level; filter `Modality` at `SERIES` level |
+| Search Filters | Wildcards (`*`, `?`), `AccessionNumber`, exact `StudyDate`, closed/open-ended date ranges (`YYYYMMDD-`), negative zero-match | Custom private-tag query matching is not indexed |
+| Retrieval | C-MOVE (`STUDY`/`SERIES`/`IMAGE` + unknown destination `MoveDestinationUnknown` refusal); C-GET (`STUDY`/`SERIES`/`IMAGE` + empty retrieval) | C-MOVE requires peer registration in HostTable (`EXTRA_PEERS` or template); `movescu` has no TLS |
+| Composite IODs | `CTImageStorage`, `MRImageStorage`, `ComputedRadiographyImageStorage`, `SecondaryCaptureImageStorage` (`RGB`), `UltrasoundMultiframeImageStorage`, `BasicTextSRStorage` | No proprietary private IOD storage profiles outside DCMTK defaults |
+| Dataset Semantics | `SpecificCharacterSet=ISO_IR 192` (UTF-8), private creator/data tags, `4096`-byte PDU fragmentation, duplicate SOP Instance UID overwrite | Index stores no DICOMweb JSON/bulkdata model |
+| Transfer Syntaxes | Uncompressed (`ExplicitVRLittleEndian`, `ImplicitVRLittleEndian`, `ExplicitVRBigEndian`), opt-in lossless (`JPEG Lossless`, `JPEG-LS`, `RLE`), explicit TS rejection | No JPEG 2000 / HTJ2K codec; `dcmqrscp` does not transcode compressed to uncompressed on C-MOVE |
+| Security & Worklist | Mutual TLS (`+tls`/`+cf`/`-rc`) on PACS/storescp; Modality Worklist (`wlmscpfs`, `findscu -W`) | `wlmscpfs` and `movescu` are cleartext-only; no DICOMweb, MPPS, Storage Commitment, or DIMSE delete |

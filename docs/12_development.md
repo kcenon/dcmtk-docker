@@ -75,6 +75,7 @@ dcmtk-docker/
 │   ├── test-pixeldata.sh               # PixelData smoke tests
 │   ├── test-transfer-syntax.sh         # Transfer-syntax compatibility tests
 │   ├── test-load-smoke.sh              # Operational load smoke tests
+│   ├── test-protocol-coverage.sh       # Deep IOD, UTF-8, private tag, PDU, and edge-case tests
 │   ├── test-concurrent-store.sh        # Concurrent C-STORE tests
 │   ├── test-restricted-mode.sh         # AE-whitelist rejection tests
 │   ├── test-worklist.sh                # Modality Worklist (findscu -W) tests
@@ -89,8 +90,8 @@ dcmtk-docker/
 │   └── test-all.sh                     # Full test suite runner
 └── docs/
     ├── README.md                       # SSOT documentation registry (DCM-*)
-    ├── ARCHITECTURE.md                 # Active v0.4.1 architecture (English)
-    ├── ARCHITECTURE.kr.md              # Active v0.4.1 architecture (Korean)
+    ├── ARCHITECTURE.md                 # Active v0.5.0 architecture (English)
+    ├── ARCHITECTURE.kr.md              # Active v0.5.0 architecture (Korean)
     ├── ECOSYSTEM.md                    # 14-repository kcenon ecosystem integration
     ├── 05_usage_guide.md
     ├── 06_dcmqridx_behavior.md

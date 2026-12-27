@@ -64,11 +64,18 @@ RUN groupadd -g 10001 pacs \
 COPY config/ /etc/dcmtk/
 COPY scripts/ /usr/local/bin/
 
-# Hand ownership of writable paths to the non-root user. Bind-mounted host
-# paths (config:ro, tests:ro) are read-only; named volumes (pacs-data,
-# received-data) inherit this ownership on first mount.
-RUN chmod +x /usr/local/bin/*.sh \
-    && chown -R pacs:pacs /dicom /etc/dcmtk
+# Replace the unpatched Debian binary with a symlink to the patched /usr/local/bin/dcmqrscp
+# so absolute-path callers cannot invoke the unpatched binary. Keep /etc/dcmtk
+# owned by root:root (read-only templates) and grant ownership of writable
+# /dicom paths only to the non-root pacs user; named volumes (pacs-data,
+# received-data) inherit /dicom ownership on first mount.
+RUN ln -sf /usr/local/bin/dcmqrscp /usr/bin/dcmqrscp \
+    && chmod +x /usr/local/bin/*.sh \
+    && chmod 0755 /etc/dcmtk \
+    && chmod 0644 /etc/dcmtk/* \
+    && chown -R root:root /etc/dcmtk \
+    && chown -R pacs:pacs /dicom \
+    && chmod 2775 /dicom/received
 
 # Default DICOM port metadata; Compose publishes the configured DICOM_PORT.
 EXPOSE 11112

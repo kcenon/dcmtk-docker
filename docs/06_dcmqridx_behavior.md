@@ -79,31 +79,47 @@ of `DCMTK/dcmtk`):
 ## Operational Decision
 
 Despite `dcmqridx` being effectively idempotent with respect to `index.dat`
-growth and logical entry uniqueness, the entrypoint script seeds synthetic
-fixtures into `${STORAGE_DIR}/${AE_TITLE}/seed` inside `pacs-data` (keeping the
-container root filesystem read-only) and applies a signature-aware guard at
+growth and logical entry uniqueness, the entrypoint script sweeps 0-byte
+crash-orphan `.dcm` files at startup, seeds synthetic fixtures into
+`${STORAGE_DIR}/${AE_TITLE}/seed` inside `pacs-data` (keeping the container root
+filesystem read-only), and applies a signature-aware guard at
 `${STORAGE_DIR}/${AE_TITLE}/.indexed`:
 
-- After initial registration, `.indexed` records `sig=<sha256>` computed from
-  `OID_ROOT`, `GENERATE_PIXEL_DATA`, `PIXEL_DATA_PROFILE`, and per-modality
-  `{CT,MR,CR}_PIXEL_{ROWS,COLS}` overrides.
-- On subsequent container starts with identical settings (`cat .indexed` matches
-  `sig=<current>`), generation and `dcmqridx` are skipped.
-- When fixture settings change (`sig=` differs), seed fixtures are regenerated
-  in `${STORAGE_DIR}/${AE_TITLE}/seed`, re-indexed, and `.indexed` is updated.
-- A **0-byte** `.indexed` file created with `touch` (used by
-  `pacs.sh clean_pacs_storage` and `.github/actions/wipe-pacs-storage`) is
-  treated as an intentional wipe marker so restarts keep the storage empty
-  without re-seeding.
-- To force manual re-indexing after editing files inside storage, delete the
-  marker file or wipe the storage volume.
+- **Pre-startup orphan sweep**: before running `dcmqridx` or `dcmqrscp`,
+  `start_pacs_server` scans `${STORAGE_DIR}/${AE_TITLE}` (depth 1) for 0-byte
+  `*.dcm` files left by killed/aborted transfers and deletes them.
+- **Signature skip**: after initial registration, `.indexed` records
+  `sig=<sha256>` computed from `OID_ROOT`, `GENERATE_PIXEL_DATA`,
+  `PIXEL_DATA_PROFILE`, and per-modality `{CT,MR,CR}_PIXEL_{ROWS,COLS}`
+  overrides. On subsequent starts with identical settings (`cat .indexed`
+  matches `sig=<current>`), generation and `dcmqridx` are skipped.
+- **Clean rebuild on settings change**: when `sig=` changes (`current_sig` is
+  non-empty and differs from `sig`), `${STORAGE_DIR}/${AE_TITLE}/seed` and
+  `${STORAGE_DIR}/${AE_TITLE}/index.dat` are removed cleanly before regenerating
+  seed fixtures and re-indexing all remaining `.dcm` files under
+  `${STORAGE_DIR}/${AE_TITLE}`, purging stale seed entries while preserving
+  external/custom stored instances.
+- **Fail-fast indexing**: if `generate-test-data.sh` yields zero `.dcm` files
+  or `dcmqridx` exits non-zero, `entrypoint.sh` logs the captured error output
+  and exits non-zero instead of leaving `.indexed` updated.
+- **Intentional empty wipe**: a **0-byte** `.indexed` file created with
+  `touch` (used by `pacs.sh clean_pacs_storage` and
+  `.github/actions/wipe-pacs-storage`) is treated as an intentional wipe marker
+  so restarts keep storage empty without re-seeding.
+- **Worklist signature parity**: `generate-worklist.sh` mirrors this model
+  with `<WLM_DATA_DIR>/<AE>/.worklist.sig`, refreshing `lockfile`
+  unconditionally and regenerating `wl_pat*.wl` whenever `OID_ROOT` or
+  worklist attributes change or any of the three expected files is missing/empty.
 
-### Rationale for the marker
+### Rationale and recovery boundaries
 
 1. **Avoids redundant I/O** on every container restart while keeping `pacs-server`
    decoupled from host-mounted `./data`.
 2. **Detects setting changes automatically** across `GENERATE_PIXEL_DATA`,
-   `PIXEL_DATA_PROFILE`, and `OID_ROOT` overrides without breaking host-side empty
-   wipes.
-3. **Explicit, observable state** — inspecting `.indexed` immediately reveals
-   whether storage holds a settings signature or a 0-byte wipe marker.
+   `PIXEL_DATA_PROFILE`, `OID_ROOT`, and `WLM_STATION_AE` without breaking
+   host-side empty wipes.
+3. **Explicit, observable recovery scope** — inspecting `.indexed` and
+   `.worklist.sig` immediately shows stored state, while recognizing DCMTK's
+   underlying boundary: `index.dat` uses file locking without a WAL, so
+   startup sweeps recover 0-byte orphan `.dcm` files cleanly while mid-write
+   power loss into non-zero corrupt blobs remains outside automatic repair.

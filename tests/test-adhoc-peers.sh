@@ -4,9 +4,9 @@ set -euo pipefail
 # Ad-hoc C-MOVE Peer Injection Test
 # Verifies that scripts/inject-extra-peers.sh injects EXTRA_PEERS into a rendered
 # dcmqrscp HostTable correctly: each peer becomes a HostTable entry defined BEFORE
-# the all_peers reference, and the symbolic name is appended to all_peers. The
-# end-to-end delivery test in test-adhoc-cmove.sh covers C-MOVE to the injected
-# destination in CI. This script tests the rendering logic in isolation.
+# the all_peers line without widening all_peers by default (outbound-only), unless
+# EXTRA_PEERS_ALLOW_INBOUND=true is set, and rejects invalid/colliding peers when
+# EXTRA_PEERS_STRICT=true.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/test-helpers.sh"
@@ -30,26 +30,26 @@ CFG
 
 print_header "Ad-hoc C-MOVE Peer Injection Tests"
 
-# Test 1: a single ad-hoc peer lands in HostTable + all_peers.
+# Test 1: a single ad-hoc peer lands in HostTable while all_peers stays unchanged by default.
 TEST_TOTAL=$((TEST_TOTAL + 1))
 CFG1=$(mktemp)
 make_cfg > "${CFG1}"
 EXTRA_PEERS="adhoc=EXT_SCP:ext-host:11114" bash "${INJECT}" "${CFG1}"
 if grep -q 'adhoc = (EXT_SCP, ext-host, 11114)' "${CFG1}" \
-   && grep -q 'all_peers = test_client, store_scp, adhoc' "${CFG1}"; then
-    print_pass "inject: single peer added to HostTable and all_peers"
+   && grep -qx 'all_peers = test_client, store_scp' "${CFG1}"; then
+    print_pass "inject: single peer added to HostTable without widening all_peers"
     TEST_PASSED=$((TEST_PASSED + 1))
 else
-    print_fail "inject: single peer not injected correctly"
+    print_fail "inject: single peer not injected cleanly"
     TEST_FAILED=$((TEST_FAILED + 1))
 fi
 
-# Test 2: the ad-hoc definition must precede the all_peers reference.
+# Test 2: the ad-hoc definition must precede the all_peers line.
 TEST_TOTAL=$((TEST_TOTAL + 1))
 def_line=$(grep -n '^adhoc = ' "${CFG1}" | head -1 | cut -d: -f1)
 ref_line=$(grep -n '^all_peers = ' "${CFG1}" | head -1 | cut -d: -f1)
 if [ -n "${def_line}" ] && [ -n "${ref_line}" ] && [ "${def_line}" -lt "${ref_line}" ]; then
-    print_pass "inject: ad-hoc definition precedes all_peers reference"
+    print_pass "inject: ad-hoc definition precedes all_peers line"
     TEST_PASSED=$((TEST_PASSED + 1))
 else
     print_fail "inject: ad-hoc definition does not precede all_peers (def=${def_line} ref=${ref_line})"
@@ -57,18 +57,18 @@ else
 fi
 rm -f "${CFG1}"
 
-# Test 3: multiple peers are all injected.
+# Test 3: multiple peers are injected in HostTable while all_peers stays unchanged.
 TEST_TOTAL=$((TEST_TOTAL + 1))
 CFG2=$(mktemp)
 make_cfg > "${CFG2}"
 EXTRA_PEERS="a1=AE1:h1:11114 a2=AE2:h2:11115" bash "${INJECT}" "${CFG2}"
 if grep -q 'a1 = (AE1, h1, 11114)' "${CFG2}" \
    && grep -q 'a2 = (AE2, h2, 11115)' "${CFG2}" \
-   && grep -q 'all_peers = test_client, store_scp, a1, a2' "${CFG2}"; then
-    print_pass "inject: multiple peers added"
+   && grep -qx 'all_peers = test_client, store_scp' "${CFG2}"; then
+    print_pass "inject: multiple peers added without widening all_peers"
     TEST_PASSED=$((TEST_PASSED + 1))
 else
-    print_fail "inject: multiple peers not injected correctly"
+    print_fail "inject: multiple peers not injected cleanly"
     TEST_FAILED=$((TEST_FAILED + 1))
 fi
 rm -f "${CFG2}"
@@ -92,10 +92,9 @@ rm -f "${CFG3}" "${CFG3B}"
 TEST_TOTAL=$((TEST_TOTAL + 1))
 CFG4=$(mktemp)
 make_cfg > "${CFG4}"
-# bad=ONLYAE (no colon), x=A:h:abc (non-numeric port), good=GOODAE:gh:11116 (valid)
 EXTRA_PEERS="bad=ONLYAE x=A:h:abc good=GOODAE:gh:11116" bash "${INJECT}" "${CFG4}" 2>/dev/null
 if grep -q 'good = (GOODAE, gh, 11116)' "${CFG4}" \
-   && grep -q 'all_peers = test_client, store_scp, good' "${CFG4}" \
+   && grep -qx 'all_peers = test_client, store_scp' "${CFG4}" \
    && ! grep -q 'bad' "${CFG4}" \
    && ! grep -q '( , ' "${CFG4}" \
    && ! grep -q ', )' "${CFG4}"; then
@@ -107,7 +106,7 @@ else
 fi
 rm -f "${CFG4}"
 
-# Test 6: an indented all_peers line (production-style) is still matched.
+# Test 6: an indented all_peers line (production-style) is matched as anchor.
 TEST_TOTAL=$((TEST_TOTAL + 1))
 CFG5=$(mktemp)
 cat > "${CFG5}" <<'CFG'
@@ -117,12 +116,14 @@ HostTable BEGIN
 HostTable END
 CFG
 EXTRA_PEERS="adhoc=EXT_SCP:ext-host:11114" bash "${INJECT}" "${CFG5}" 2>/dev/null
-if grep -q 'adhoc = (EXT_SCP, ext-host, 11114)' "${CFG5}" \
-   && grep -Eq 'all_peers[[:space:]]*=.*adhoc' "${CFG5}"; then
-    print_pass "inject: indented all_peers line is matched (no silent no-op)"
+def5=$(grep -n '^adhoc = ' "${CFG5}" | head -1 | cut -d: -f1)
+ref5=$(grep -n 'all_peers[[:space:]]*=' "${CFG5}" | head -1 | cut -d: -f1)
+if [ -n "${def5}" ] && [ -n "${ref5}" ] && [ "${def5}" -lt "${ref5}" ] \
+   && grep -qx '  all_peers      = modality_ct1' "${CFG5}"; then
+    print_pass "inject: indented all_peers anchor matched and kept unchanged"
     TEST_PASSED=$((TEST_PASSED + 1))
 else
-    print_fail "inject: indented all_peers not matched (silent no-op)"
+    print_fail "inject: indented all_peers handling incorrect"
     TEST_FAILED=$((TEST_FAILED + 1))
 fi
 rm -f "${CFG5}"
@@ -131,10 +132,9 @@ rm -f "${CFG5}"
 TEST_TOTAL=$((TEST_TOTAL + 1))
 CFG6=$(mktemp)
 make_cfg > "${CFG6}"
-# zero=Z:zh:0 (port < 1), big=B:bh:70000 (port > 65535), ok=OKAE:okh:11117 (valid)
 EXTRA_PEERS="zero=Z:zh:0 big=B:bh:70000 ok=OKAE:okh:11117" bash "${INJECT}" "${CFG6}" 2>/dev/null
 if grep -q 'ok = (OKAE, okh, 11117)' "${CFG6}" \
-   && grep -q 'all_peers = test_client, store_scp, ok' "${CFG6}" \
+   && grep -qx 'all_peers = test_client, store_scp' "${CFG6}" \
    && ! grep -q 'zero' "${CFG6}" \
    && ! grep -q 'big' "${CFG6}"; then
     print_pass "inject: out-of-range ports skipped, valid peer injected"
@@ -149,13 +149,12 @@ rm -f "${CFG6}"
 TEST_TOTAL=$((TEST_TOTAL + 1))
 CFG7=$(mktemp)
 make_cfg > "${CFG7}"
-# dup defined twice with different targets; only the first must be injected.
 EXTRA_PEERS="dup=AEA:ha:11118 dup=AEB:hb:11119" bash "${INJECT}" "${CFG7}" 2>/dev/null
 dup_def_count=$(grep -c '^dup = ' "${CFG7}")
 if [ "${dup_def_count}" -eq 1 ] \
    && grep -q 'dup = (AEA, ha, 11118)' "${CFG7}" \
    && ! grep -q 'dup = (AEB, hb, 11119)' "${CFG7}" \
-   && grep -q 'all_peers = test_client, store_scp, dup$' "${CFG7}"; then
+   && grep -qx 'all_peers = test_client, store_scp' "${CFG7}"; then
     print_pass "inject: duplicate name injected once, duplicate skipped"
     TEST_PASSED=$((TEST_PASSED + 1))
 else
@@ -239,6 +238,66 @@ else
     TEST_FAILED=$((TEST_FAILED + 1))
 fi
 rm -f "${CFG12}"
+
+# Test 14: EXTRA_PEERS_ALLOW_INBOUND=true appends valid peers to all_peers.
+TEST_TOTAL=$((TEST_TOTAL + 1))
+CFG13=$(mktemp)
+make_cfg > "${CFG13}"
+EXTRA_PEERS="adhoc=EXT_SCP:ext-host:11114" EXTRA_PEERS_ALLOW_INBOUND=true bash "${INJECT}" "${CFG13}"
+if grep -q 'adhoc = (EXT_SCP, ext-host, 11114)' "${CFG13}" \
+   && grep -qx 'all_peers = test_client, store_scp, adhoc' "${CFG13}"; then
+    print_pass "inject: EXTRA_PEERS_ALLOW_INBOUND=true widens all_peers explicitly"
+    TEST_PASSED=$((TEST_PASSED + 1))
+else
+    print_fail "inject: EXTRA_PEERS_ALLOW_INBOUND=true did not append to all_peers"
+    TEST_FAILED=$((TEST_FAILED + 1))
+fi
+rm -f "${CFG13}"
+
+# Test 15: EXTRA_PEERS_STRICT=true fails non-zero and leaves config untouched on invalid/colliding/dup entries.
+TEST_TOTAL=$((TEST_TOTAL + 1))
+CFG14=$(mktemp); CFG14_REF=$(mktemp)
+make_cfg > "${CFG14}"
+cp "${CFG14}" "${CFG14_REF}"
+strict_ok=true
+for bad_peers in \
+    "bad=ONLYAE" \
+    "all_peers=EVIL:evil:104" \
+    "store_scp=EVIL:evil:104" \
+    "dup=AEA:ha:11118 dup=AEB:hb:11119"; do
+    if EXTRA_PEERS="${bad_peers}" EXTRA_PEERS_STRICT=true bash "${INJECT}" "${CFG14}" 2>/dev/null; then
+        strict_ok=false
+        break
+    fi
+    if ! diff -q "${CFG14}" "${CFG14_REF}" >/dev/null; then
+        strict_ok=false
+        break
+    fi
+done
+if [ "${strict_ok}" = true ]; then
+    print_pass "inject: EXTRA_PEERS_STRICT=true fails and preserves config on invalid/colliding/dup inputs"
+    TEST_PASSED=$((TEST_PASSED + 1))
+else
+    print_fail "inject: EXTRA_PEERS_STRICT=true failed to reject or corrupted config"
+    TEST_FAILED=$((TEST_FAILED + 1))
+fi
+rm -f "${CFG14}" "${CFG14_REF}"
+
+# Test 16: EXTRA_PEERS_STRICT=true succeeds when all entries are valid.
+TEST_TOTAL=$((TEST_TOTAL + 1))
+CFG15=$(mktemp)
+make_cfg > "${CFG15}"
+if EXTRA_PEERS="p1=AE1:h1:11114 p2=AE2:h2:11115" EXTRA_PEERS_STRICT=true bash "${INJECT}" "${CFG15}" \
+   && grep -q 'p1 = (AE1, h1, 11114)' "${CFG15}" \
+   && grep -q 'p2 = (AE2, h2, 11115)' "${CFG15}" \
+   && grep -qx 'all_peers = test_client, store_scp' "${CFG15}"; then
+    print_pass "inject: EXTRA_PEERS_STRICT=true succeeds when all peers are valid"
+    TEST_PASSED=$((TEST_PASSED + 1))
+else
+    print_fail "inject: EXTRA_PEERS_STRICT=true rejected valid input"
+    TEST_FAILED=$((TEST_FAILED + 1))
+fi
+rm -f "${CFG15}"
 
 print_summary "Ad-hoc Peers"
 [ "${TEST_FAILED}" -eq 0 ]

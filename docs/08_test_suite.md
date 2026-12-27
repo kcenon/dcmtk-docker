@@ -29,6 +29,9 @@ Part of the dcmtk-docker documentation; start from the [README](../README.md).
 ./pacs.sh test get       # C-GET study retrieval and exact content checks
 ./pacs.sh test transfer-syntax  # Default and opt-in lossless transfer-syntax matrix
 ./pacs.sh test load-smoke # Operational load smoke (parallel C-STORE + C-FIND)
+./pacs.sh test adhoc-cmove # Ad-hoc EXTRA_PEERS C-MOVE end-to-end (skips unless ADHOC_DEST_AE is set)
+./pacs.sh test protocol-coverage # Composite IODs, UTF-8, private tags, PDU, TS rejection, duplicate UID
+./pacs.sh test tls        # mTLS verification across TLS-capable SCPs (skips unless TLS overlay active)
 ```
 
 ### Transfer syntax compatibility
@@ -157,17 +160,24 @@ The test-client mounts both PACS storage volumes read-only for inventories.
 The host runner `bash scripts/test-storage-recovery.sh` also performs
 bidirectional PACS-to-PACS C-MOVE, three restarts, aborted mid-dataset
 C-STORE orphan-file verification (confirming zero 0-byte `.dcm` files remain),
-container recreation with `GENERATE_TEST_DATA=false` (confirming `read_only: true`
-and `pacs-data` self-containment), container recreation with volumes retained,
-and an idle secondary SIGKILL. It verifies the complete
-instance set after each event. It leaves the reported test-client workspace
-available for inspection. Use a fresh project for another full run because
-the disjoint instances intentionally remain stored. This dedicated CI suite
-runs separately from `test all`, which retains the shorter functional and
-load-smoke sequence. CI enables generated PixelData for the recovery job.
+simulated 0-byte crash-orphan `.dcm` recovery across `SIGKILL`, graceful
+`pacs-server-2` restart under active `storescu` load, container recreation with
+`GENERATE_TEST_DATA=false` (confirming `read_only: true` and `pacs-data`
+self-containment), container recreation with volumes retained, an idle
+secondary `SIGKILL`, and live `OID_ROOT`/`WLM_STATION_AE` re-seeding across
+`pacs-server` and `mwl-server`. It verifies the complete instance set after
+each recovery event (note DCMTK's `index.dat` uses file locking without a WAL,
+so startup sweeps recover 0-byte `.dcm` orphans while non-zero torn writes on
+power loss require a manual volume wipe). It leaves the reported test-client
+workspace available for inspection. Use a fresh project for another full run
+because the disjoint instances intentionally remain stored. This dedicated CI
+suite runs separately from `test all`, which retains the shorter functional
+and load-smoke sequence. CI enables generated PixelData for the recovery job.
 
 The image rebuilds `dcmqrscp` from the matching Debian source package and
-applies `patches/atomic-store-filenames.patch`. Upstream filename generation
+applies `patches/atomic-store-filenames.patch` strictly with `patch --fuzz=0 -p1`
+so any upstream source drift fails the build cleanly instead of applying with
+fuzz. Upstream filename generation
 checks existence before the later dataset save; concurrent association
 processes can choose the same absent path. Exclusive atomic creation reserves
 each path before it is returned. A build-time multiprocess regression must
@@ -200,7 +210,7 @@ wiped safely.
 
 | Path | Kind | Tracked | Notes |
 |------|------|---------|-------|
-| `data/dicom-templates/` | Source fixture | Yes | `*.dump` templates consumed by the generator; never delete |
+| `data/dicom-templates/` | Reference template | Yes | Reference `dump2dcm` templates preserved by `clean-data`; `scripts/generate-test-data.sh` generates dumps inline from `fixture-manifest.sh` |
 | `data/ct/`, `data/mr/`, `data/cr/` | Generated | No | Synthetic DICOM written on first `./pacs.sh up` |
 | `data/dicom-output/`, `data/received/` | Generated | No | Test runtime artifacts |
 
@@ -312,14 +322,20 @@ confirming the CLI wiring without regenerating any data. CI exercises both the
 and full C-GET PixelData SHA-256 verification across all 13 instances).
 
 The generator reuses existing data only when its own `ct/`, `mr/` and `cr/`
-folders are complete and were made with the current `GENERATE_PIXEL_DATA`,
-PixelData sizes and `OID_ROOT`; otherwise it writes them again, so switching
+folders have exact manifest counts and all 13 manifest files are non-empty and
+match the current `GENERATE_PIXEL_DATA`, PixelData sizes and `OID_ROOT`;
+otherwise it removes stale `.dcm` files inside `ct/`, `mr/`, and `cr/` and
+writes them again, so switching
 these settings needs no manual wipe, even after `docker compose down -v`,
 which leaves the bind-mounted `data/` in place. Other files under `data/` are
 left alone and do not affect it. `tests/test-generator-reuse.sh` checks this
-in CI. `pacs-server` seeds its own fixtures inside `<storage>/<AE_TITLE>/seed`
-and writes a `sig=<sha256>` hash to `<storage>/<AE_TITLE>/.indexed` so changing
-fixture settings automatically regenerates and re-indexes PACS storage too.
+in CI (including middle-file truncation and stray managed-dir files).
+`pacs-server` sweeps 0-byte crash-orphan `.dcm` files at startup, seeds its own
+fixtures inside `<storage>/<AE_TITLE>/seed`, and writes a `sig=<sha256>` hash to
+`<storage>/<AE_TITLE>/.indexed` so changing fixture settings purges old seed
+files and `index.dat` before regenerating and re-indexing; `generate-worklist.sh`
+mirrors this with `<WLM_DATA_DIR>/<AE>/.worklist.sig` while refreshing `lockfile`
+unconditionally.
 
 > **Note:** On first startup `pacs-server` writes `sig=<sha256>` into
 > `<storage>/<AE_TITLE>/.indexed` to skip redundant `dcmqridx` runs across
@@ -361,9 +377,11 @@ The PACS overlay has its own TLS check (`tests/test-tls.sh`).
 ## C-GET retrieval
 
 `./pacs.sh test get` runs `tests/test-get.sh`. It retrieves each CT, MR, and CR
-study with `getscu` into a new directory, requires final DIMSE Success, checks
-the exact instance count from `fixture-manifest.sh`, and compares every SOP
-UID, selected metadata field, and full PixelData against the source fixtures.
+study, the MR T1 `SERIES` slice, a single CR `IMAGE` instance, and a
+nonexistent zero-match study with `getscu` into fresh directories, requires final
+DIMSE Success, checks exact instance counts against `fixture-manifest.sh`, and
+compares every SOP UID, selected metadata field, and full PixelData against
+the source fixtures.
 Evidence remains under `/tmp/c-get-*`. Repeated runs use separate directories,
 so prior files cannot satisfy a failed retrieval.
 
@@ -372,3 +390,32 @@ needs no C-MOVE destination entry or separate receiver listener. The suite is
 part of `test-all.sh` and the isolation CI matrix, and seeds an empty PACS
 when run alone. Metadata-only fixtures are supported; enabling
 `GENERATE_PIXEL_DATA=true` also verifies complete image payloads.
+
+In addition, `tests/test-find.sh` covers both Patient Root (`-P`) and Study
+Root (`-S`) across `PATIENT`/`STUDY`/`SERIES`/`IMAGE` levels, `?` single-char
+wildcards, `AccessionNumber`, and open-ended date ranges (`20240201-`), while
+`tests/test-move.sh` covers `STUDY`/`SERIES`/`IMAGE` C-MOVE retrieval and
+`MoveDestinationUnknown` rejection.
+
+## Deep protocol and capability coverage
+
+`./pacs.sh test protocol-coverage` (implemented in
+`tests/test-protocol-coverage.sh`, wired into `test-all.sh` and CI matrix
+isolation) tests extended DICOM protocol interoperability in disjoint
+`${OID_ROOT}.70.*` studies:
+
+- **RGB Secondary Capture**: 8-bit `SamplesPerPixel=3` `RGB` image rendered
+  via `dcm2pnm` (`P6`), archived, queried, retrieved with `getscu`, and checked
+  for byte-identical PixelData SHA-256.
+- **Multi-frame Ultrasound**: 4-frame `UltrasoundMultiframeImageStorage` verified
+  with `dcm2pnm +F`, C-STORE, C-FIND, C-MOVE, and C-GET byte-for-byte PixelData.
+- **Structured Report**: `BasicTextSRStorage` container/text object without
+  PixelData verified end-to-end across store, SERIES `Modality=SR` query,
+  C-MOVE, and C-GET.
+- **UTF-8 character set (`ISO_IR 192`)**: Korean Hangul and Latin umlaut strings
+  preserved across `dump2dcm`, C-STORE, C-FIND, and C-GET.
+- **Private tags & PDU fragmentation**: custom private creator/data elements
+  and `128x128` round-trips with `--max-pdu 4096`.
+- **Negative TS rejection & duplicate UID overwrite**: rejects compressed
+  transfer syntaxes absent from the active PACS preset and verifies
+  overwrite semantics when re-storing the same `SOPInstanceUID`.

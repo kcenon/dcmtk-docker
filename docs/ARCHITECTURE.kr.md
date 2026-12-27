@@ -1,7 +1,7 @@
 ---
 doc_id: "DCM-ARCH-002"
 doc_title: "아키텍처 문서 - dcmtk-docker"
-doc_version: "0.4.1"
+doc_version: "0.5.0"
 doc_date: "2026-12-27"
 doc_status: "Released"
 project: "dcmtk-docker"
@@ -10,9 +10,9 @@ category: "ARCH"
 
 # 아키텍처 문서 - dcmtk-docker
 
-> **SSOT**: 이 문서는 **dcmtk-docker 아키텍처** (`v0.4.1`)의 단일 진실 공급원(SSOT)입니다.
+> **SSOT**: 이 문서는 **dcmtk-docker 아키텍처** (`v0.5.0`)의 단일 진실 공급원(SSOT)입니다.
 
-> **버전:** 0.4.1
+> **버전:** 0.5.0
 > **최종 수정일:** 2026-12-27
 > **언어:** [English](ARCHITECTURE.md) | **한국어**
 
@@ -35,7 +35,7 @@ category: "ARCH"
 
 `dcmtk-docker`는 `debian:trixie-slim`과 DCMTK `3.6.9-*` 기반의 컨테이너화된 결정론적 DICOM 네트워크 통합 테스트 환경입니다. 단일 브리지 네트워크(`dicom-net`)에 5개 Docker Compose 서비스를 배치하여 DIMSE 검증(C-ECHO), 저장(C-STORE), 조회/전송(C-FIND, C-MOVE, C-GET), Modality Worklist(MWL), 무손실 압축 Transfer Syntax, 선택적 TLS 및 AE 화이트리스트 보안 프로필 테스트를 제공합니다.
 
-| 구성 요소 | 기준 사양 (`v0.4.1`) | 기준 파일 |
+| 구성 요소 | 기준 사양 (`v0.5.0`) | 기준 파일 |
 |-----------|----------------------|-----------|
 | 베이스 이미지 | `debian:trixie-slim` (다이제스트 고정) | [`Dockerfile`](../Dockerfile) |
 | DICOM 툴킷 | DCMTK `3.6.9-*` (`apt`, 보안 개정 허용) | [`Dockerfile`](../Dockerfile), [`09_configuration.md`](09_configuration.md) |
@@ -61,7 +61,7 @@ category: "ARCH"
 
 1. **`base` 스테이지**: 다이제스트가 고정된 `debian:trixie-slim` 이미지에서 `dcmtk=${DCMTK_PACKAGE_VERSION}`(기본 `3.6.9-*`), `gettext-base`(`envsubst`), `netcat-openbsd`(`nc`), `openssl`을 설치하고 설치된 개정 버전을 `/usr/share/doc/dcmtk/package-version.txt`에 기록합니다. SCU 및 코덱 바이너리(`echoscu`, `storescu`, `findscu`, `movescu`, `getscu`, `storescp`, `wlmscpfs`, `dcmcjpeg`, `dcmcjpls`, `dcmcrle`, `dcmdjpeg`, `dcmdjpls`, `dcmdrle`, `dcmconv`, `dcmdump`, `dump2dcm`, `dcmqridx`)는 Debian 배포판 바이너리를 그대로 사용합니다.
 2. **`pacs-source` 및 `pacs-build` 스테이지**: `deb-src`를 활성화하여 동일한 버전의 Debian `dcmtk` 소스와 `libdcmtk-dev`를 내려받은 뒤 [`patches/build-pacs.sh`](../patches/build-pacs.sh)를 실행합니다. 이 스크립트는 먼저 무패치 배포판 라이브러리에서 [`patches/test-filename-reservation.cc`](../patches/test-filename-reservation.cc)를 실행하여 동시성 파일명 충돌(`allocations=128 reserved=0`)을 재현한 후, [`patches/atomic-store-filenames.patch`](../patches/atomic-store-filenames.patch)(`--fuzz=0`, `fork()` 이후 PID별 재시딩, `EINTR`/`EEXIST` 재시도, `dcmqrdb/libsrc/dcmqrdbi.cc`의 `open(..., O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0640)`)를 적용해 OpenSSL과 내장 사전을 포함한 정적 C++17 `dcmqrscp`를 빌드하고 `filename-reservation-test`(`first_unique=16 mode_ok=128 reserved=128`)를 통과시킵니다.
-3. **최종 런타임 이미지**: 패치된 `/usr/local/bin/dcmqrscp`, 소스 저작권 파일, 패치 파일을 복사하고 비루트 `pacs:pacs`(uid/gid `10001`) 계정을 생성한 뒤 `/dicom` 및 `/etc/dcmtk` 소유권을 부여하고 `USER pacs`로 전환합니다.
+3. **최종 런타임 이미지**: 패치된 `/usr/local/bin/dcmqrscp`, 소스 저작권 파일, 패치 파일을 복사하고 `/usr/bin/dcmqrscp`를 `/usr/local/bin/dcmqrscp`로 심볼릭 링크합니다. 비루트 `pacs:pacs`(uid/gid `10001`) 계정을 생성하고 `/etc/dcmtk`는 읽기 전용 `root:root`로 유지한 채 `/dicom` 소유권만 `pacs:pacs`에 부여하며 `USER 10001:10001`로 전환합니다.
 
 ### 엔트리포인트 디스패치 (`scripts/entrypoint.sh`)
 
@@ -92,7 +92,7 @@ category: "ARCH"
 | `pacs-server-2` | `DCMTK_PAC2` | `11113` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `pacs2-data:/dicom/db` | `echoscu` (제한 모드 시 `nc -z`) |
 | `storescp-receiver` | `STORE_SCP` | `11114` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `received-data:/dicom/received` | `echoscu -aet HEALTHCHECK` |
 | `mwl-server` | `DCMTK_WLM` | `11115` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `worklist-data:/dicom/worklist` | `echoscu -aet HEALTHCHECK` |
-| `test-client` | `TEST_SCU` | *(없음)* | *(없음)* | `root` (`./data` 쓰기용) | `received-data`, `pacs-data:ro`, `pacs2-data:ro` | `test -f /tmp/dcmtk-test-client.ready` |
+| `test-client` | `TEST_SCU` | *(없음)* | *(없음)* | `${HOST_UID:-10001}` (`10001` 그룹) | `received-data`, `pacs-data:ro`, `pacs2-data:ro` | `test -f /tmp/dcmtk-test-client.ready` |
 
 ### 스토리지 및 바인드 마운트
 
@@ -116,7 +116,7 @@ category: "ARCH"
 - **C-ECHO / C-STORE / C-FIND / C-MOVE / C-GET**: `dcmqrscp`에서 제공하며 `tests/test-{echo,store,find,move,get}.sh`가 검증합니다. `dcmqrscp`는 `STUDY` 레벨 C-FIND의 `ModalitiesInStudy` 필터를 무시하므로 모달리티 필터링에는 `SERIES` 레벨의 `Modality` 키를 사용해야 합니다.
 - **Modality Worklist (`wlmscpfs`)**: `scripts/fixture-manifest.sh`와 동일한 환자 식별자를 공유하는 `.wl` 항목을 `WLM_AE_TITLE`(`DCMTK_WLM`) 경로에서 제공하며 `findscu -W`로 조회합니다.
 - **무손실 압축 Transfer Syntax**: `DICOM_TRANSFER_SYNTAX`(`uncompressed` 기본값, `jpeg-lossless`, `jpeg-ls-lossless`, `rle-lossless`)로 수신 허용 구문을 설정하고, `DICOM_MOVE_TRANSFER_SYNTAX`로 송신 C-MOVE 제안을 제어합니다. DCMTK 3.6.9의 `dcmqrscp`는 PixelData 트랜스코딩을 지원하지 않으므로 압축 C-MOVE 시에는 저장 인코딩과 송신 설정을 일치시켜야 합니다. JPEG 2000 코덱은 포함되지 않습니다.
-- **동적 C-MOVE 피어 등록**: `EXTRA_PEERS="name=AE:host:port ..."` 또는 `./pacs.sh add-peer`를 사용하면 [`scripts/inject-extra-peers.sh`](../scripts/inject-extra-peers.sh)가 `/tmp/dcmqrscp.cfg`의 `all_peers` 앞에 항목을 삽입하여 기본 모드(`ANY`)와 제한 모드(`all_peers`) 모두에서 사용할 수 있습니다.
+- **동적 C-MOVE 피어 등록**: `EXTRA_PEERS="name=AE:host:port ..."` 또는 `./pacs.sh add-peer`를 사용하면 [`scripts/inject-extra-peers.sh`](../scripts/inject-extra-peers.sh)가 `/tmp/dcmqrscp.cfg`의 `all_peers` 앞에 항목을 삽입하며 기본값(`EXTRA_PEERS_ALLOW_INBOUND=false`, 컨테이너 내 `EXTRA_PEERS_STRICT=true`)에서는 송신 C-MOVE 목적지로만 동작합니다.
 
 ---
 
@@ -124,13 +124,13 @@ category: "ARCH"
 
 ### 컨테이너 보안 강화
 
-네트워크에 노출되는 4개 SCP 서비스 모두 Linux capability를 전부 제거(`cap_drop: [ALL]`)하고 권한 상승을 차단(`no-new-privileges:true`)하며 `/tmp` `tmpfs`와 함께 `read_only: true` 루트 파일시스템으로 실행되고, 비루트 `10001:10001`(`pacs`)로 비특권 포트(`11112 > 1024`)를 수신합니다. 모든 서비스는 `DICOM_MEM_LIMIT`(`512m`)와 `DICOM_CPUS`(`1.0`)로 자원을 제한합니다. 호스트 포트를 열지 않는 `test-client`만 `./data` 쓰기 호환성을 위해 최소 capability(`DAC_OVERRIDE`, `CHOWN`, `FOWNER`)를 유지하고 `HOST_UID`/`HOST_GID` 소유권을 복원합니다.
+5개 서비스 모두 Linux capability를 전부 제거(`cap_drop: [ALL]`)하고 권한 상승을 차단(`no-new-privileges:true`)하며 `/tmp` `tmpfs`와 함께 `read_only: true` 루트 파일시스템으로 실행되고 `DICOM_MEM_LIMIT`(`512m`)·`DICOM_CPUS`(`1.0`) 자원 제한을 적용합니다. 4개 SCP는 비루트 `10001:10001`(`pacs`)로 비특권 포트(`11112 > 1024`)를 수신하며, `test-client`도 `${HOST_UID:-10001}:${HOST_GID:-10001}` + 보조 그룹 `10001`로 비루트 실행되어 루트 권한이나 capability 없이 `./data` 및 그룹 쓰기 가능한 `/dicom/received`를 다룹니다.
 
 ### 선택적 Compose 오버레이
 
 | 오버레이 | 목적 | 동작 및 제약 |
 |----------|------|--------------|
-| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | 수신 DICOM mTLS 인증 | `scripts/gen-certs.sh`로 X.509 v3 테스트 CA/서버/클라이언트 인증서(SAN/KU/EKU)를 생성하며, CA/서버 키는 `tls-certs`에 격리하고 `test-client`에는 `tls-client-certs`(`ca-cert.pem` 및 클라이언트 키쌍)만 마운트합니다. 기본 `pacs-server`만 `+tls` / `+cf` / `-rc`로 기동합니다(`--enable-tls` 또는 `--require-peer-cert` 미지원 시 즉시 실패). 송신 C-MOVE 서브오퍼레이션, `movescu`, `wlmscpfs`는 DCMTK 3.6.9에서 평문으로 유지됩니다. |
+| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | 수신 DICOM mTLS 인증 | `scripts/gen-certs.sh`로 `flock` 보호 하에 X.509 v3 테스트 CA/서버/클라이언트 인증서(SAN/KU/EKU)를 생성하며, `0600` CA/서버 키는 `tls-certs`에 격리하고 `test-client`에는 `tls-client-certs`(`ca-cert.pem` 및 `0640` 클라이언트 키쌍)만 마운트합니다. `pacs-server`, `pacs-server-2`, `storescp-receiver`가 `+tls` / `+cf` / `-rc`로 기동합니다(`--enable-tls` 또는 `--require-peer-cert` 미지원 시 즉시 실패). 송신 C-MOVE 서브오퍼레이션, `movescu`, `wlmscpfs`는 DCMTK 3.6.9에서 평문으로 유지됩니다. |
 | [`docker-compose.restricted.yml`](../docker-compose.restricted.yml) | Calling AE 화이트리스트 적용 | 양쪽 PACS를 `*-restricted.cfg.template`(`Peers = all_peers`)로 전환하고 Docker DNS 역조회(PTR) 일치를 위해 `container_name`을 고정하며 PACS 헬스체크를 `nc -z`로 변경합니다. `storescp-receiver`와 `mwl-server`는 모든 모드에서 열려 있습니다. |
 
 기존 컨테이너가 실행 중일 때 [`pacs.sh`](../pacs.sh)는 `com.docker.compose.project.config_files` 레이블(`resolve_stack_compose_files`)을 읽어 `up`, `reset`, `add-peer`는 `strict` 모드로, `down`과 `clean`은 `soft` 모드로 활성화된 오버레이를 유지해 종료 시 교착 상태 없이 동작합니다.

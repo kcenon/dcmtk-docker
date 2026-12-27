@@ -46,6 +46,9 @@ cp env.default .env
 | `DICOM_MEM_LIMIT` | `512m` | Memory limit (`mem_limit`) for each service container |
 | `DICOM_CPUS` | `1.0` | CPU limit (`cpus`) for each service container |
 | `EXTRA_PEERS` | (empty) | Ad-hoc C-MOVE destinations for both PACS servers, space-separated `name=AE:host:port`; `./pacs.sh add-peer` appends to it in `.env` |
+| `EXTRA_PEERS_ALLOW_INBOUND` | `false` | When `true`, also appends `EXTRA_PEERS` names to the inbound `all_peers` whitelist; default `false` keeps ad-hoc peers outbound-only |
+| `EXTRA_PEERS_STRICT` | `true` | Fail container startup on malformed, duplicate, or colliding `EXTRA_PEERS` entries (`false` skips invalid entries with a warning in standalone CLI use) |
+| `HOST_UID` / `HOST_GID` | `10001` / `10001` | UID/GID used by non-root `test-client` (plus supplementary group `10001`); `./pacs.sh` exports the caller's UID/GID automatically on Linux/macOS |
 | `GENERATE_TEST_DATA` | `true` | Generate synthetic data on startup |
 | `GENERATE_PIXEL_DATA` | `false` | Embed modality-realistic synthetic PixelData in generated files |
 | `PIXEL_DATA_PROFILE` | `conservative` | `conservative` (CT 128, MR 128, CR 224) or `realistic` (CT 512, MR 256, CR 1024) |

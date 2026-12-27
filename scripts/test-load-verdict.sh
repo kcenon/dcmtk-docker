@@ -52,8 +52,9 @@ fi
 docker compose exec -T pacs-server mv /tmp/load-verdict-missing.dcm "${MISSING_PATH}"
 MISSING_PATH=""
 
-# Shadow just the client under test. Other operations use real DCMTK tools.
-PROBE=$(docker compose exec -T test-client mktemp -d /tmp/load-verdict-bin-XXXXXX)
+# Shadow just the client under test. /tmp tmpfs is mounted noexec, so place
+# executable wrapper probes under /dicom/testdata and remove them on cleanup.
+PROBE=$(docker compose exec -T test-client mktemp -d /dicom/testdata/.load-verdict-bin-XXXXXX)
 docker compose exec -T test-client sh -c 'cat > "$1/storescu"; chmod +x "$1/storescu"' sh "${PROBE}" <<'STORE'
 #!/bin/sh
 echo 'Injected storescu failure' >&2

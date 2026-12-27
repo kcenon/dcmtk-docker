@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # Host runner for an isolated Compose project with fresh fixture catalogs.
+export HOST_UID="${HOST_UID:-$(id -u)}"
+export HOST_GID="${HOST_GID:-$(id -g)}"
 LOG=$(mktemp -t storage-recovery-XXXXXX)
 docker compose exec -T test-client bash /tests/test-concurrent-store.sh | tee "${LOG}"
 WORK=$(sed -n 's/^Concurrent storage workspace: //p' "${LOG}")
@@ -106,5 +108,98 @@ pacs1_gen=$(docker compose exec -T pacs-server printenv GENERATE_TEST_DATA)
 test "${pacs1_gen}" = "false"
 verify
 
+# Verify simulated 0-byte crash-orphan .dcm recovery on SIGKILL restart.
+docker compose exec -T pacs-server-2 sh -c ': > "/dicom/db/${AE_TITLE}/CT_crash_orphan.dcm"'
+docker compose kill -s SIGKILL pacs-server-2
+docker compose up -d --no-build --wait --wait-timeout 120
+docker compose exec -T test-client sh -c '
+    test ! -e "/dicom/secondary-db/${PACS2_AE_TITLE:-DCMTK_PAC2}/CT_crash_orphan.dcm"
+    orphans=$(find /dicom/secondary-db -type f -name "*.dcm" -size 0 2>/dev/null || true)
+    test -z "${orphans}"
+'
+verify
+
+# Verify graceful restart under active C-STORE load leaves zero orphans & full integrity.
+docker compose exec -T test-client rm -f "${WORK}/load-started" "${WORK}/load-stop" "${WORK}/load-active.log"
+run_load_worker() {
+    docker compose exec -T test-client bash -s -- "${WORK}" <<'LOAD'
+set -euo pipefail
+w="$1"
+touch "${w}/load-started"
+while [ ! -f "${w}/load-stop" ]; do
+    rc=0
+    timeout 15 storescu -to 5 -ta 5 -td 5 \
+        -aet "${AE_TITLE:-TEST_SCU}" -aec "${PACS2_AE_TITLE:-DCMTK_PAC2}" \
+        +sd +r "${PACS2_HOST:-pacs-server-2}" "${PACS2_PORT:-${PACS_PORT:-11112}}" \
+        "${w}/fixtures" >> "${w}/load-active.log" 2>&1 || rc=$?
+    echo "rc=${rc}" >> "${w}/load-active.log"
+    sleep 0.1
+done
+LOAD
+}
+run_load_worker &
+load_pid=$!
+load_ready=0
+for _ in $(seq 1 30); do
+    if docker compose exec -T test-client test -f "${WORK}/load-started"; then
+        load_ready=1
+        break
+    fi
+    sleep 0.5
+done
+test "${load_ready}" -eq 1
+sleep 1
+docker compose restart -t 10 pacs-server-2
+docker compose up -d --no-build --wait --wait-timeout 120
+docker compose exec -T test-client touch "${WORK}/load-stop"
+wait "${load_pid}"
+docker compose exec -T test-client sh -c '
+    test -s "$1/load-active.log"
+    orphans=$(find /dicom/primary-db /dicom/secondary-db -type f -name "*.dcm" -size 0 2>/dev/null || true)
+    test -z "${orphans}"
+' _ "${WORK}"
+verify
+
+# Verify OID_ROOT and WLM_STATION_AE re-seeding cleanly replaces prior seed and worklist state.
+docker compose exec -T pacs-server sh -c 'find /dicom/db -mindepth 1 -delete 2>/dev/null || true'
+GENERATE_TEST_DATA=true OID_ROOT=1.2.826.0.1.3680043.8.499 WLM_STATION_AE=MODALITY01 \
+    docker compose up -d --no-build --force-recreate --wait --wait-timeout 120 pacs-server mwl-server
+GENERATE_TEST_DATA=true OID_ROOT=2.25.44401 WLM_STATION_AE=MODALITY99 \
+    docker compose up -d --no-build --force-recreate --wait --wait-timeout 120 pacs-server mwl-server
+docker compose exec -T test-client bash -s <<'RESEED'
+set -euo pipefail
+source /tests/test-helpers.sh
+my_ae="${AE_TITLE:-TEST_SCU}"
+
+pacs_out=$(findscu -v -S -aet "${my_ae}" -aec "${PACS_AE_TITLE:-DCMTK_PACS}" \
+    "${PACS_HOST:-pacs-server}" "${PACS_PORT:-11112}" \
+    -k QueryRetrieveLevel=STUDY -k "0020,000D" 2>&1 | tr -d '\0')
+grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${pacs_out}"
+pacs_studies=$(count_find_responses "${pacs_out}")
+test "${pacs_studies}" -eq 3
+pacs_new_oid=$(grep -cE '\(0020,000[dD]\).*\[2\.25\.44401\.' <<<"${pacs_out}" || true)
+test "${pacs_new_oid}" -eq 3
+if grep -q '1\.2\.826\.0\.1\.3680043\.8\.499\.' <<<"${pacs_out}"; then
+    echo "ERROR: stale default OID_ROOT study remains in pacs-server after re-seed" >&2
+    exit 1
+fi
+
+mwl_out=$(findscu -v -W -aet "${my_ae}" -aec "${WLM_AE_TITLE:-DCMTK_WLM}" \
+    "${WLM_HOST:-mwl-server}" "${WLM_PORT:-11112}" \
+    -k "0010,0020" -k "0020,000D" -k "0040,0100[0].0040,0001" 2>&1 | tr -d '\0')
+grep -Eq '(Final Find Response|Find Response:).*\(Success\)' <<<"${mwl_out}"
+mwl_items=$(count_find_responses "${mwl_out}")
+test "${mwl_items}" -eq 3
+mwl_new_oid=$(grep -cE '\(0020,000[dD]\).*\[2\.25\.44401\.' <<<"${mwl_out}" || true)
+test "${mwl_new_oid}" -eq 3
+mwl_new_station=$(grep -cE '\(0040,0001\).*\[MODALITY99\]' <<<"${mwl_out}" || true)
+test "${mwl_new_station}" -eq 3
+if grep -qE '(MODALITY01|1\.2\.826\.0\.1\.3680043\.8\.499\.)' <<<"${mwl_out}"; then
+    echo "ERROR: stale default worklist items remain in mwl-server after re-seed" >&2
+    exit 1
+fi
+echo "PASS: OID_ROOT and WLM_STATION_AE re-seed cleanly replaced PACS and MWL state"
+RESEED
+
 rm -f "${LOG}"
-echo 'PASS: concurrent storage, bidirectional C-MOVE, aborted C-STORE cleanup, restart, recreate (GENERATE_TEST_DATA=false, read_only=true), and idle SIGKILL recovery'
+echo 'PASS: concurrent storage, bidirectional C-MOVE, aborted/crash-orphan cleanup, live-load restart, OID_ROOT/MWL re-seed, and idle SIGKILL recovery'

@@ -5,12 +5,14 @@ set -euo pipefail
 # Verifies that, under the TLS overlay:
 #   1. Client volume contains only client material + ca-cert.pem (no CA/server keys)
 #   2. X.509 v3 SAN, BasicConstraints, and Server/Client EKU are present and valid
-#   3. Authenticated mTLS (+tls -rc) C-ECHO succeeds
-#   4. Plaintext C-ECHO is refused
-#   5. Untrusted rogue-CA client certificate is refused (mTLS enforcement)
-#   6. Authenticated mTLS C-STORE succeeds
-#   7. Authenticated mTLS C-FIND succeeds
-#   8. Authenticated mTLS C-GET retrieves exact SOP UIDs, metadata, and PixelData
+#   3. Primary PACS accepts mTLS (+tls -rc) C-ECHO
+#   4. Primary PACS refuses plaintext C-ECHO
+#   5. Primary PACS refuses untrusted rogue-CA client certificate (mTLS -rc)
+#   6. Primary PACS accepts mTLS C-STORE
+#   7. Primary PACS accepts mTLS C-FIND
+#   8. Primary PACS retrieves exact SOP UIDs, metadata, and PixelData via mTLS C-GET
+#   9. Secondary PACS accepts mTLS C-ECHO and refuses plaintext + rogue-CA cert
+#  10. Store SCP receiver accepts mTLS C-ECHO/C-STORE (exact manifest) and refuses plaintext + rogue-CA cert
 #
 # When TLS is not enabled (the default cleartext stack) the suite skips cleanly.
 
@@ -23,6 +25,12 @@ source "${SCRIPT_DIR}/integrity-helpers.sh"
 PACS_HOST="${PACS_HOST:-pacs-server}"
 PACS_PORT="${PACS_PORT:-11112}"
 PACS_AE="${PACS_AE_TITLE:-DCMTK_PACS}"
+PACS2_HOST="${PACS2_HOST:-pacs-server-2}"
+PACS2_PORT="${PACS2_PORT:-${PACS_PORT}}"
+PACS2_AE="${PACS2_AE_TITLE:-DCMTK_PAC2}"
+STORESCP_HOST="${STORESCP_HOST:-storescp-receiver}"
+STORESCP_PORT="${STORESCP_PORT:-${PACS_PORT}}"
+STORESCP_AE="${STORESCP_AE_TITLE:-STORE_SCP}"
 MY_AE="${AE_TITLE:-TEST_SCU}"
 CERT_DIR="${TLS_CERT_DIR:-/dicom/certs}"
 TEST_DATA_DIR="${TEST_DATA_DIR:-/dicom/testdata}"
@@ -56,8 +64,53 @@ fi
 
 TLS_LOG_DIR=$(mktemp -d /tmp/tls-overlay-XXXXXX)
 echo "TLS evidence: ${TLS_LOG_DIR}"
-TLS_ARGS=(+tls "${CERT_DIR}/client-key.pem" "${CERT_DIR}/client-cert.pem"
-    +cf "${CERT_DIR}/ca-cert.pem" -rc -aet "${MY_AE}" -aec "${PACS_AE}")
+TLS_BASE=(+tls "${CERT_DIR}/client-key.pem" "${CERT_DIR}/client-cert.pem"
+    +cf "${CERT_DIR}/ca-cert.pem" -rc -aet "${MY_AE}")
+TLS_ARGS=("${TLS_BASE[@]}" -aec "${PACS_AE}")
+
+mkdir -p "${TLS_LOG_DIR}/rogue"
+openssl req -x509 -newkey rsa:2048 -nodes \
+    -keyout "${TLS_LOG_DIR}/rogue/key.pem" -out "${TLS_LOG_DIR}/rogue/cert.pem" \
+    -days 1 -subj "/CN=rogue-scu" 2>/dev/null
+
+probe_mtls_echo() {
+    local host="$1" port="$2" ae="$3" tag="$4"
+    timeout 20 echoscu -to 5 "${TLS_BASE[@]}" -aec "${ae}" "${host}" "${port}" \
+        >"${TLS_LOG_DIR}/${tag}-secure.log" 2>&1
+}
+
+probe_plaintext_refused() {
+    local host="$1" port="$2" ae="$3" tag="$4" rc=0 out=""
+    local log="${TLS_LOG_DIR}/${tag}-plaintext.log"
+    if timeout 15 echoscu -aet "${MY_AE}" -aec "${ae}" -to 5 "${host}" "${port}" \
+            >"${log}" 2>&1; then
+        return 1
+    else
+        rc=$?
+        out=$(cat "${log}" 2>/dev/null || true)
+        [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] \
+            && grep -Eqi 'Association Request Failed|TCP Initialization Error|Peer aborted|Connection reset|EOF|closed|Protocol Error|TLS|SSL|handshake' <<<"${out}" \
+            && ! grep -Eqi 'Invalid parameter|usage:|No such file|Unknown option' <<<"${out}"
+    fi
+}
+
+probe_rogue_cert_refused() {
+    local host="$1" port="$2" ae="$3" tag="$4" rc=0 out=""
+    local log="${TLS_LOG_DIR}/${tag}-rogue.log"
+    if timeout 15 echoscu -to 5 \
+            +tls "${TLS_LOG_DIR}/rogue/key.pem" "${TLS_LOG_DIR}/rogue/cert.pem" \
+            +cf "${CERT_DIR}/ca-cert.pem" -rc \
+            -aet "${MY_AE}" -aec "${ae}" "${host}" "${port}" \
+            >"${log}" 2>&1; then
+        return 1
+    else
+        rc=$?
+        out=$(cat "${log}" 2>/dev/null || true)
+        [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] \
+            && grep -Eqi 'TLS|SSL|certificate|alert|handshake|Association Request Failed|Peer aborted|Connection reset|EOF|closed' <<<"${out}" \
+            && ! grep -Eqi 'Invalid parameter|usage:|No such file|Unknown option' <<<"${out}"
+    fi
+}
 
 # Test 1: Key separation — client container must never receive CA or server private keys.
 TEST_TOTAL=$((TEST_TOTAL + 1))
@@ -99,49 +152,35 @@ fi
 
 # Test 3: Authenticated mTLS C-ECHO succeeds.
 TEST_TOTAL=$((TEST_TOTAL + 1))
-if timeout 20 echoscu -to 5 "${TLS_ARGS[@]}" "${PACS_HOST}" "${PACS_PORT}" >"${TLS_LOG_DIR}/secure.log" 2>&1; then
+if probe_mtls_echo "${PACS_HOST}" "${PACS_PORT}" "${PACS_AE}" "pacs1"; then
     print_pass "TLS: C-ECHO over +tls -rc succeeds with client certificate"
     TEST_PASSED=$((TEST_PASSED + 1))
 else
-    cat "${TLS_LOG_DIR}/secure.log"
+    cat "${TLS_LOG_DIR}/pacs1-secure.log"
     print_fail "TLS: C-ECHO over +tls -rc failed"
     TEST_FAILED=$((TEST_FAILED + 1))
 fi
 
 # Test 4: Plaintext C-ECHO is refused by the TLS-only PACS.
 TEST_TOTAL=$((TEST_TOTAL + 1))
-if timeout 15 echoscu -aet "${MY_AE}" -aec "${PACS_AE}" -to 5 "${PACS_HOST}" "${PACS_PORT}" >"${TLS_LOG_DIR}/plaintext.log" 2>&1; then
-    print_fail "TLS: plaintext C-ECHO was unexpectedly accepted"
-    TEST_FAILED=$((TEST_FAILED + 1))
-else
-    rc=$?
-    if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
-        print_fail "TLS: plaintext probe timed out instead of being refused"
-        exit 1
-    fi
+if probe_plaintext_refused "${PACS_HOST}" "${PACS_PORT}" "${PACS_AE}" "pacs1"; then
     print_pass "TLS: plaintext C-ECHO is correctly refused"
     TEST_PASSED=$((TEST_PASSED + 1))
+else
+    cat "${TLS_LOG_DIR}/pacs1-plaintext.log"
+    print_fail "TLS: plaintext C-ECHO was accepted or timed out"
+    TEST_FAILED=$((TEST_FAILED + 1))
 fi
 
 # Test 5: Untrusted rogue-CA client certificate is refused under mTLS (-rc).
 TEST_TOTAL=$((TEST_TOTAL + 1))
-mkdir -p "${TLS_LOG_DIR}/rogue"
-openssl req -x509 -newkey rsa:2048 -nodes \
-    -keyout "${TLS_LOG_DIR}/rogue/key.pem" -out "${TLS_LOG_DIR}/rogue/cert.pem" \
-    -days 1 -subj "/CN=rogue-scu" 2>/dev/null
-rogue_rc=0
-timeout 15 echoscu -to 5 \
-    +tls "${TLS_LOG_DIR}/rogue/key.pem" "${TLS_LOG_DIR}/rogue/cert.pem" \
-    +cf "${CERT_DIR}/ca-cert.pem" -rc \
-    -aet "${MY_AE}" -aec "${PACS_AE}" "${PACS_HOST}" "${PACS_PORT}" \
-    >"${TLS_LOG_DIR}/rogue.log" 2>&1 || rogue_rc=$?
-if [ "$rogue_rc" -eq 0 ] || [ "$rogue_rc" -eq 124 ] || [ "$rogue_rc" -eq 137 ]; then
-    cat "${TLS_LOG_DIR}/rogue.log"
-    print_fail "TLS: untrusted client certificate was accepted or timed out (rc=${rogue_rc})"
-    TEST_FAILED=$((TEST_FAILED + 1))
-else
+if probe_rogue_cert_refused "${PACS_HOST}" "${PACS_PORT}" "${PACS_AE}" "pacs1"; then
     print_pass "TLS: untrusted rogue client certificate is refused under mTLS"
     TEST_PASSED=$((TEST_PASSED + 1))
+else
+    cat "${TLS_LOG_DIR}/pacs1-rogue.log"
+    print_fail "TLS: untrusted client certificate was accepted or timed out"
+    TEST_FAILED=$((TEST_FAILED + 1))
 fi
 
 # Test 6: Authenticated mTLS C-STORE succeeds.
@@ -199,6 +238,45 @@ if timeout 60 getscu -v -S -to 5 -ta 10 -td 20 "${TLS_ARGS[@]}" \
 else
     cat "${TLS_LOG_DIR}/get.log"
     print_fail "TLS: C-GET over +tls -rc failed"
+    TEST_FAILED=$((TEST_FAILED + 1))
+fi
+
+# Test 9: Secondary PACS accepts mTLS C-ECHO and refuses plaintext + rogue-CA cert.
+TEST_TOTAL=$((TEST_TOTAL + 1))
+if probe_mtls_echo "${PACS2_HOST}" "${PACS2_PORT}" "${PACS2_AE}" "pacs2" \
+   && probe_plaintext_refused "${PACS2_HOST}" "${PACS2_PORT}" "${PACS2_AE}" "pacs2" \
+   && probe_rogue_cert_refused "${PACS2_HOST}" "${PACS2_PORT}" "${PACS2_AE}" "pacs2"; then
+    print_pass "TLS: pacs-server-2 enforces mTLS (accepts client cert, rejects plaintext & rogue CA)"
+    TEST_PASSED=$((TEST_PASSED + 1))
+else
+    cat "${TLS_LOG_DIR}"/pacs2-*.log 2>/dev/null || true
+    print_fail "TLS: pacs-server-2 mTLS verification failed"
+    TEST_FAILED=$((TEST_FAILED + 1))
+fi
+
+# Test 10: Store SCP receiver accepts mTLS C-ECHO/C-STORE and refuses plaintext + rogue-CA cert.
+TEST_TOTAL=$((TEST_TOTAL + 1))
+first_ct=$(find "${TEST_DATA_DIR}/ct" -maxdepth 1 -name '*.dcm' | sort | head -n 1)
+receiver_dir="$(receiver_storage_dir)"
+receiver_cleanup_storage "${receiver_dir}"
+dicom_manifest "${TLS_LOG_DIR}/rcvr-expected.tsv" "${first_ct}"
+if probe_mtls_echo "${STORESCP_HOST}" "${STORESCP_PORT}" "${STORESCP_AE}" "rcvr" \
+   && probe_plaintext_refused "${STORESCP_HOST}" "${STORESCP_PORT}" "${STORESCP_AE}" "rcvr" \
+   && probe_rogue_cert_refused "${STORESCP_HOST}" "${STORESCP_PORT}" "${STORESCP_AE}" "rcvr" \
+   && timeout 30 storescu -v -to 5 "${TLS_BASE[@]}" -aec "${STORESCP_AE}" \
+        "${STORESCP_HOST}" "${STORESCP_PORT}" "${first_ct}" >"${TLS_LOG_DIR}/rcvr-store.log" 2>&1 \
+   && grep -Eq 'Store Response.*Success' "${TLS_LOG_DIR}/rcvr-store.log"; then
+    dicom_manifest "${TLS_LOG_DIR}/rcvr-actual.tsv" "${receiver_dir}"
+    if diff -u "${TLS_LOG_DIR}/rcvr-expected.tsv" "${TLS_LOG_DIR}/rcvr-actual.tsv"; then
+        print_pass "TLS: storescp-receiver enforces mTLS C-ECHO/C-STORE and rejects plaintext & rogue CA"
+        TEST_PASSED=$((TEST_PASSED + 1))
+    else
+        print_fail "TLS: storescp-receiver stored manifest mismatch"
+        TEST_FAILED=$((TEST_FAILED + 1))
+    fi
+else
+    cat "${TLS_LOG_DIR}"/rcvr-*.log 2>/dev/null || true
+    print_fail "TLS: storescp-receiver mTLS verification failed"
     TEST_FAILED=$((TEST_FAILED + 1))
 fi
 

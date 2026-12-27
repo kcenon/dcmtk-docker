@@ -84,7 +84,7 @@
     <text x="1026" y="133.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#d1fae5" text-anchor="middle">USER pacs</text>
     <text x="748" y="160" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Patched /usr/local/bin/dcmqrscp</text>
     <text x="748" y="176.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Non-root pacs:pacs (uid/gid 10001)</text>
-    <text x="748" y="193" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Owns /dicom and /etc/dcmtk; EXPOSE 11112</text>
+    <text x="748" y="193" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#e2e8f0">Owns /dicom (/etc/dcmtk root:ro); EXPOSE 11112</text>
   </g>
   <path d="M 554 227.5 L 554 243.5" fill="none" stroke="#60a5fa" stroke-width="1.6" marker-end="url(#arrow-blue)"/>
   <g class="dg-edge-label">

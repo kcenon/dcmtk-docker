@@ -57,24 +57,30 @@ That file:
 
 Container and CI security defaults applied in this repository:
 
-- **Non-root & read-only root filesystems**: All four SCP services
-  (`pacs-server`, `pacs-server-2`, `storescp-receiver`, `mwl-server`) run as
-  `10001:10001` (`pacs`), drop all Linux capabilities (`cap_drop: [ALL]`), set
-  `no-new-privileges:true`, mount `read_only: true` root filesystems with
-  `/tmp:size=64m,nosuid,nodev` tmpfs, and enforce memory/CPU limits.
-  `test-client` keeps only `DAC_OVERRIDE`, `CHOWN`, and `FOWNER` for `./data`
-  ownership restoration via `HOST_UID`/`HOST_GID`.
+- **Non-root & read-only root filesystems across all five services**: The four
+  SCP services (`pacs-server`, `pacs-server-2`, `storescp-receiver`,
+  `mwl-server`) run as `10001:10001` (`pacs`), and `test-client` runs as
+  `${HOST_UID:-10001}:${HOST_GID:-10001}` with supplementary group `10001`
+  (automatically exported by `./pacs.sh`). All five containers drop all Linux
+  capabilities (`cap_drop: [ALL]`), set `no-new-privileges:true`, mount
+  `read_only: true` root filesystems with `nosuid,nodev` `/tmp` tmpfs, and
+  enforce memory/CPU limits. In `Dockerfile`, `/etc/dcmtk` templates stay
+  `root:root` (`0755`/`0644`) and `/usr/bin/dcmqrscp` symlinks to the patched
+  `/usr/local/bin/dcmqrscp`.
 - **Restricted template substitution & peer validation**: `scripts/entrypoint.sh`
   limits `envsubst` to the 11 documented config variables, sets `/tmp/dcmqrscp.cfg`
   mode to `0600`, and aborts on unexpanded placeholders. `scripts/inject-extra-peers.sh`
   and `pacs.sh add-peer` reject reserved HostTable names (`all_peers`, `pacs1`,
   `pacs2`, `test_client`, `store_scp`), duplicates, >16-character AE titles,
-  malformed hosts, and out-of-range ports.
+  malformed hosts, and out-of-range ports. By default, `EXTRA_PEERS` adds
+  outbound C-MOVE targets only without widening inbound `all_peers`
+  (`EXTRA_PEERS_ALLOW_INBOUND=false`), and container startup enforces
+  `EXTRA_PEERS_STRICT=true`.
 - **Supply chain & vulnerability scanning**: `Dockerfile` pins
   `debian:trixie-slim` by digest and applies apt upgrades; CI workflows pin
-  external Actions by 40-character commit SHA and enforce Trivy `CRITICAL`/`HIGH`
-  CVE gates (`ignore-unfixed: true`) with SPDX SBOM generation in both
-  `test-isolation.yml` and `release-image.yml`.
+  external Actions by 40-character commit SHA, run native `amd64` + `arm64`
+  Trivy `CRITICAL`/`HIGH` scans (visibility + fixable gates) with SPDX SBOMs,
+  and publish signed provenance/SBOM attestations on release tags.
 
 For any deployment beyond an isolated test network, also apply:
 
@@ -82,12 +88,13 @@ For any deployment beyond an isolated test network, also apply:
   VLAN. DICOM is not encrypted by default.
 - **TLS**: The image includes DCMTK 3.6.9 with OpenSSL. Enable
   `docker-compose.tls.yml` for incoming mTLS associations (`+tls` / `+cf` / `-rc`
-  with X.509 v3 SAN/KU/EKU certificates and separated `tls-certs` /
-  `tls-client-certs` volumes) on the primary PACS (storage, query, and C-GET).
-  Replace the generated test CA/certificates for production. Outgoing C-MOVE
-  sub-associations remain cleartext in 3.6.9, and `movescu` and `wlmscpfs`
-  have no TLS options. Protect those paths with network isolation or a
-  separately managed secure tunnel.
+  with X.509 v3 SAN/KU/EKU certificates synchronized via `flock`, keeping
+  `0600` CA/server keys isolated in `tls-certs` and only `tls-client-certs`
+  with a `0640` client key mounted into `test-client`) across `pacs-server`,
+  `pacs-server-2`, and `storescp-receiver`. Replace the generated test
+  CA/certificates for production. Outgoing C-MOVE sub-associations, `movescu`,
+  and `wlmscpfs` remain cleartext in DCMTK 3.6.9. Protect those paths with
+  network isolation or a separately managed secure tunnel.
 - **Audit logging**: Set `LOG_LEVEL=info` (or `debug` during incident
   triage) and forward `dcmqrscp` logs to a central log store. Alert on
   rejected associations.

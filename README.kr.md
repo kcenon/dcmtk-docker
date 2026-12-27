@@ -1,6 +1,6 @@
 # DCMTK PACS 테스트 환경
 
-**Status: active** | **최신 릴리스:** [v0.4.1](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.4.1) ([변경 이력](CHANGELOG.md))
+**Status: active** | **최신 릴리스:** [v0.5.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.5.0) ([변경 이력](CHANGELOG.md))
 
 **언어:** [English](README.md) | **한국어**
 
@@ -78,17 +78,18 @@ DCMTK `dcmqrscp` 기반의 클래식 DIMSE 테스트 PACS이며, 기본적으로
 |------|:----:|------|
 | C-ECHO (연결 검증) | ✅ | DICOM 기반 헬스체크로 사용 |
 | C-STORE (영상 저장) | ✅ | 실제 조회 가능한 `index.dat` 아카이브에 색인 |
-| C-FIND (조회) | ✅ | Patient Root / Study Root; STUDY/SERIES 레벨 검증 |
-| C-MOVE (전송 요청) | ✅ | 노드 간 전송; 목적지 AE가 HostTable에 등록되어 있어야 함 |
-| C-GET (직접 수신) | ✅ | `getscu`로 CT/MR/CR 스터디 수신 후 건수, UID, 메타데이터, PixelData 비교 |
+| C-FIND (조회) | ✅ | Patient Root / Study Root (`PATIENT`/`STUDY`/`SERIES`/`IMAGE`), 와일드카드(`*`, `?`), 날짜 범위 검증 |
+| C-MOVE (전송 요청) | ✅ | 노드 간 전송 (`STUDY`/`SERIES`/`IMAGE`) 및 미등록 목적지 거부 검증 (HostTable 등록 필요) |
+| C-GET (직접 수신) | ✅ | `getscu`로 CT/MR/CR 스터디 및 `SERIES`/`IMAGE`/빈 조회 수신 후 건수, UID, 메타데이터, PixelData 비교 |
+| IOD 및 프로토콜 커버리지 | ✅ | RGB Secondary Capture, Multi-frame US, Basic Text SR, `ISO_IR 192` UTF-8, 프라이빗 태그, 4096B PDU 분할, 미지원 TS 거부, 중복 UID 덮어쓰기 검증 |
 | 비압축 Transfer Syntax | ✅ | Implicit VR LE, Explicit VR LE, Explicit VR BE |
 | AE Title 접근 제어 | ✅ | 선택적 제한(화이트리스트) 프로필 제공 |
-| 비루트 / 읽기 전용 SCP | ✅ | 4개 SCP 모두 비특권 `pacs`(`10001`) 사용자 및 `read_only: true`(`/tmp` tmpfs)로 실행 (`test-client`만 `./data` 호스트 UID/GID 유지) |
+| 비루트 / 읽기 전용 컨테이너 | ✅ | 5개 서비스 모두 비루트 사용자, `cap_drop: [ALL]`, `read_only: true`(`/tmp` tmpfs)로 실행 (`test-client`는 `HOST_UID`/`HOST_GID`로 `./data` 호스트 UID/GID 사용) |
 | 무손실 압축 Transfer Syntax | ✅ | `DICOM_TRANSFER_SYNTAX`로 JPEG Lossless, JPEG-LS Lossless, RLE 지원 (JPEG 2000 코덱 없음) |
 | DICOMweb (WADO-RS / QIDO-RS / STOW-RS) | ❌ | DCMTK 미지원 기능 |
 | Modality Worklist (MWL) | ✅ | `wlmscpfs`(`mwl-server`)로 제공 (`findscu -W`로 조회) |
 | MPPS / Storage Commitment | ❌ | DCMTK에 해당 SCP 없음 — Orthanc / dcm4chee 사용 |
-| TLS 보안 전송 | ✅ | X.509 v3 SAN/EKU, 키 격리, `-rc` 상호 TLS 및 C-ECHO/STORE/FIND/GET·평문/미인증 CA 차단 CI 검증 (송신 C-MOVE, `movescu`, `wlmscpfs`는 평문) |
+| TLS 보안 전송 | ✅ | `pacs-server`, `pacs-server-2`, `storescp-receiver`에서 X.509 v3 SAN/EKU, 키 격리, `-rc` 상호 TLS 및 평문/미인증 CA 차단을 CI 검증 (송신 C-MOVE, `movescu`, `wlmscpfs`는 평문) |
 
 DICOMweb, MPPS, Storage Commitment 워크플로는 [Orthanc](https://www.orthanc-server.com/) 또는
 [dcm4chee-arc-light](https://github.com/dcm4che/dcm4chee-arc-light)를 사용하세요.
@@ -102,7 +103,7 @@ DICOMweb, MPPS, Storage Commitment 워크플로는 [Orthanc](https://www.orthanc
 | `./pacs.sh up` | `.env` 자동 설정, 이미지 빌드 및 서비스 기동, 헬스 대기 |
 | `./pacs.sh down` | 모든 서비스 중지 |
 | `./pacs.sh status` | 서비스 상태, 포트, AE Title 출력 |
-| `./pacs.sh test [suite]` | 테스트 실행 (`all`, `echo`, `store`, `find`, `move`, `get`, `pixeldata`, `transfer-syntax`, `load-smoke`, `concurrent-store`, `worklist`, `adhoc-peers`) |
+| `./pacs.sh test [suite]` | 테스트 실행 (`all`, `echo`, `store`, `find`, `move`, `get`, `pixeldata`, `transfer-syntax`, `load-smoke`, `concurrent-store`, `worklist`, `adhoc-peers`, `adhoc-cmove`, `protocol-coverage`, `tls`) |
 | `./pacs.sh add-peer <name> <ae> <host> <port>` | 동적 C-MOVE 목적지 등록 및 PACS 재시작 |
 | `./pacs.sh logs [service]` | 로그 실시간 조회 |
 | `./pacs.sh shell` | `test-client` 컨테이너 bash 셸 실행 |

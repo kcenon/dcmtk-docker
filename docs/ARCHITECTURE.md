@@ -1,7 +1,7 @@
 ---
 doc_id: "DCM-ARCH-001"
 doc_title: "Architecture Documentation - dcmtk-docker"
-doc_version: "0.4.1"
+doc_version: "0.5.0"
 doc_date: "2026-12-27"
 doc_status: "Released"
 project: "dcmtk-docker"
@@ -10,9 +10,9 @@ category: "ARCH"
 
 # Architecture Documentation - dcmtk-docker
 
-> **SSOT**: This document is the single source of truth for **Architecture Documentation - dcmtk-docker** (`v0.4.1`).
+> **SSOT**: This document is the single source of truth for **Architecture Documentation - dcmtk-docker** (`v0.5.0`).
 
-> **Version:** 0.4.1
+> **Version:** 0.5.0
 > **Last Updated:** 2026-12-27
 > **Language:** **English** | [한국어](ARCHITECTURE.kr.md)
 
@@ -35,7 +35,7 @@ category: "ARCH"
 
 `dcmtk-docker` provides a containerized, deterministic DICOM network test environment built on `debian:trixie-slim` and DCMTK `3.6.9-*`. It runs five Docker Compose services connected on an isolated bridge network (`dicom-net`) to support DIMSE verification, storage, query/retrieve (C-MOVE and C-GET), Modality Worklist (MWL), lossless compressed transfer syntaxes, and opt-in TLS and AE-whitelist security profiles.
 
-| Component | Baseline (`v0.4.1`) | Source of Truth |
+| Component | Baseline (`v0.5.0`) | Source of Truth |
 |-----------|---------------------|-----------------|
 | Base Image | `debian:trixie-slim` (digest pinned) | [`Dockerfile`](../Dockerfile) |
 | DICOM Toolkit | DCMTK `3.6.9-*` (`apt`, security revisions accepted) | [`Dockerfile`](../Dockerfile), [`09_configuration.md`](09_configuration.md) |
@@ -61,7 +61,7 @@ All five Compose services are built from a single multi-stage [`Dockerfile`](../
 
 1. **`base` stage**: Starts from a digest-pinned `debian:trixie-slim` image, installs `dcmtk=${DCMTK_PACKAGE_VERSION}` (default `3.6.9-*`), `gettext-base` (`envsubst`), `netcat-openbsd` (`nc`), and `openssl`, and records the installed package revision in `/usr/share/doc/dcmtk/package-version.txt`. SCU and codec binaries (`echoscu`, `storescu`, `findscu`, `movescu`, `getscu`, `storescp`, `wlmscpfs`, `dcmcjpeg`, `dcmcjpls`, `dcmcrle`, `dcmdjpeg`, `dcmdjpls`, `dcmdrle`, `dcmconv`, `dcmdump`, `dump2dcm`, `dcmqridx`) remain the distribution binaries.
 2. **`pacs-source` and `pacs-build` stages**: Enable `deb-src`, fetch the exact matching Debian `dcmtk` source package and `libdcmtk-dev`, and invoke [`patches/build-pacs.sh`](../patches/build-pacs.sh). That script first runs [`patches/test-filename-reservation.cc`](../patches/test-filename-reservation.cc) against the unpatched distribution library to confirm the upstream race defect (`allocations=128 reserved=0`), applies [`patches/atomic-store-filenames.patch`](../patches/atomic-store-filenames.patch) (`--fuzz=0`, per-PID re-seeding across `fork()`, `EINTR`/`EEXIST` retries, `open(..., O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0640)` in `dcmqrdb/libsrc/dcmqrdbi.cc`), compiles a static C++17 `dcmqrscp` binary with OpenSSL and built-in dictionary support, and passes `filename-reservation-test` (`first_unique=16 mode_ok=128 reserved=128`).
-3. **Final image**: Copies the patched `/usr/local/bin/dcmqrscp`, source copyright, and patch file, creates non-root `pacs:pacs` (uid/gid `10001`), copies `config/` and `scripts/`, grants `/dicom` and `/etc/dcmtk` ownership to `pacs:pacs`, and sets `USER pacs`.
+3. **Final image**: Copies the patched `/usr/local/bin/dcmqrscp`, source copyright, and patch file, symlinks `/usr/bin/dcmqrscp` to `/usr/local/bin/dcmqrscp`, creates non-root `pacs:pacs` (uid/gid `10001`), copies `config/` (kept read-only `root:root`) and runtime `scripts/`, grants `/dicom` ownership to `pacs:pacs`, and sets `USER 10001:10001`.
 
 ### Entrypoint Dispatch (`scripts/entrypoint.sh`)
 
@@ -92,7 +92,7 @@ All services attach to a single Docker bridge network (`dicom-net`) where every 
 | `pacs-server-2` | `DCMTK_PAC2` | `11113` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `pacs2-data:/dicom/db` | `echoscu` (`nc -z` under restricted overlay) |
 | `storescp-receiver` | `STORE_SCP` | `11114` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `received-data:/dicom/received` | `echoscu -aet HEALTHCHECK` |
 | `mwl-server` | `DCMTK_WLM` | `11115` | `DICOM_PORT` (`11112`) | `pacs` (`10001`) | `worklist-data:/dicom/worklist` | `echoscu -aet HEALTHCHECK` |
-| `test-client` | `TEST_SCU` | *(none)* | *(none)* | `root` (for `./data` bind) | `received-data`, `pacs-data:ro`, `pacs2-data:ro` | `test -f /tmp/dcmtk-test-client.ready` |
+| `test-client` | `TEST_SCU` | *(none)* | *(none)* | `${HOST_UID:-10001}` (group `10001`) | `received-data`, `pacs-data:ro`, `pacs2-data:ro` | `test -f /tmp/dcmtk-test-client.ready` |
 
 ### Storage and Bind Mounts
 
@@ -116,7 +116,7 @@ Unlike C-GET (which returns instances over the requesting association), DICOM C-
 - **C-ECHO / C-STORE / C-FIND / C-MOVE / C-GET**: Implemented by `dcmqrscp` and exercised by `tests/test-{echo,store,find,move,get}.sh`. Note that `dcmqrscp` ignores `ModalitiesInStudy` on `STUDY`-level queries; filter modalities at the `SERIES` level using `Modality`.
 - **Modality Worklist (`wlmscpfs`)**: Serves `.wl` items keyed by `WLM_AE_TITLE` (`DCMTK_WLM`) sharing patient identities with `scripts/fixture-manifest.sh`, verified with `findscu -W`.
 - **Lossless Transfer Syntaxes**: Incoming preferences are controlled via `DICOM_TRANSFER_SYNTAX` (`uncompressed` default, `jpeg-lossless`, `jpeg-ls-lossless`, `rle-lossless`) and outgoing C-MOVE proposals via `DICOM_MOVE_TRANSFER_SYNTAX`. Because DCMTK 3.6.9 `dcmqrscp` does not transcode PixelData, compressed C-MOVE requires matching incoming/stored and outgoing syntax settings. No JPEG 2000 codec is included.
-- **Ad-hoc C-MOVE Peers**: `EXTRA_PEERS="name=AE:host:port ..."` (or `./pacs.sh add-peer`) injects entries via [`scripts/inject-extra-peers.sh`](../scripts/inject-extra-peers.sh) before `all_peers` in `/tmp/dcmqrscp.cfg`, supporting both default (`ANY`) and restricted (`all_peers`) profiles.
+- **Ad-hoc C-MOVE Peers**: `EXTRA_PEERS="name=AE:host:port ..."` (or `./pacs.sh add-peer`) injects entries via [`scripts/inject-extra-peers.sh`](../scripts/inject-extra-peers.sh) before `all_peers` in `/tmp/dcmqrscp.cfg` as outbound C-MOVE targets by default (`EXTRA_PEERS_ALLOW_INBOUND=false`, `EXTRA_PEERS_STRICT=true` in containers).
 
 ---
 
@@ -124,13 +124,13 @@ Unlike C-GET (which returns instances over the requesting association), DICOM C-
 
 ### Container Hardening
 
-All four network-facing SCP services drop all Linux capabilities (`cap_drop: [ALL]`), forbid privilege escalation (`no-new-privileges:true`), mount a `read_only: true` root filesystem with a `/tmp` `tmpfs`, bind unprivileged ports (`DICOM_PORT=11112 > 1024`) as `10001:10001` (`pacs`), and enforce `mem_limit` (`512m`) and `cpus` (`1.0`). `test-client` (which exposes no host ports) keeps only `DAC_OVERRIDE`, `CHOWN`, and `FOWNER` for `./data` bind writes and preserves `HOST_UID`/`HOST_GID` ownership.
+All five services drop all Linux capabilities (`cap_drop: [ALL]`), forbid privilege escalation (`no-new-privileges:true`), mount a `read_only: true` root filesystem with a `/tmp` `tmpfs`, and enforce `mem_limit` (`512m`) and `cpus` (`1.0`). The four SCPs bind unprivileged ports (`DICOM_PORT=11112 > 1024`) as `10001:10001` (`pacs`), while `test-client` runs as `${HOST_UID:-10001}:${HOST_GID:-10001}` with supplementary group `10001` so it can write host-mounted `./data` and clean group-writable `/dicom/received` without root.
 
 ### Opt-In Compose Overlays
 
 | Overlay | Purpose | Behavior & Limitations |
 |---------|---------|------------------------|
-| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | Authenticated incoming DICOM mTLS | Generates X.509 v3 test CA, server, and client PEMs (SAN/KU/EKU) via `scripts/gen-certs.sh`, isolating CA/server keys in `tls-certs` while mounting only `tls-client-certs` (`ca-cert.pem` + client keypair) into `test-client`; starts primary `pacs-server` with `+tls`, `+cf`, and `-rc` (fails fast if `--enable-tls` or `--require-peer-cert` is absent). Outgoing C-MOVE sub-associations, `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9. |
+| [`docker-compose.tls.yml`](../docker-compose.tls.yml) | Authenticated incoming DICOM mTLS | Generates X.509 v3 test CA, server, and client PEMs (SAN/KU/EKU) under `flock` via `scripts/gen-certs.sh`, isolating `0600` CA/server keys in `tls-certs` while mounting only `tls-client-certs` (`ca-cert.pem` + `0640` client keypair) into `test-client`; starts `pacs-server`, `pacs-server-2`, and `storescp-receiver` with `+tls`, `+cf`, and `-rc` (fails fast if `--enable-tls` or `--require-peer-cert` is absent). Outgoing C-MOVE sub-associations, `movescu`, and `wlmscpfs` remain cleartext in DCMTK 3.6.9. |
 | [`docker-compose.restricted.yml`](../docker-compose.restricted.yml) | Calling AE whitelist enforcement | Switches both PACS servers to `*-restricted.cfg.template` (`Peers = all_peers`), pins `container_name` so Docker DNS reverse-PTR matches HostTable hostnames, and switches PACS healthchecks to `nc -z`. `storescp-receiver` and `mwl-server` remain open in all modes. |
 
 While containers exist, [`pacs.sh`](../pacs.sh) inspects `com.docker.compose.project.config_files` labels (`resolve_stack_compose_files` in `strict` mode for `up`, `reset`, and `add-peer`, and `soft` mode for `down` and `clean`) so active overlays stay intact without deadlocking teardown.

@@ -68,8 +68,21 @@ echo "Waiting for PACS services to be ready..."
 if [ -x /usr/local/bin/wait-for-pacs.sh ]; then
     /usr/local/bin/wait-for-pacs.sh "${PACS_HOST}" "${PACS_PORT}" "${PACS_AE}" 30 2
 else
+    WAIT_ECHO_ARGS=(-aec "${PACS_AE}")
+    if [ "${TLS_ENABLED:-false}" = "true" ]; then
+        WAIT_CERT_DIR="${TLS_CERT_DIR:-/dicom/certs}"
+        if [ -s "${WAIT_CERT_DIR}/client-key.pem" ] \
+           && [ -s "${WAIT_CERT_DIR}/client-cert.pem" ] \
+           && [ -s "${WAIT_CERT_DIR}/ca-cert.pem" ]; then
+            WAIT_ECHO_ARGS=(
+                +tls "${WAIT_CERT_DIR}/client-key.pem" "${WAIT_CERT_DIR}/client-cert.pem"
+                +cf "${WAIT_CERT_DIR}/ca-cert.pem" -rc
+                -aet "${AE_TITLE:-TEST_SCU}" -aec "${PACS_AE}"
+            )
+        fi
+    fi
     for i in $(seq 1 30); do
-        if echoscu -aec "${PACS_AE}" "${PACS_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
+        if echoscu "${WAIT_ECHO_ARGS[@]}" "${PACS_HOST}" "${PACS_PORT}" >/dev/null 2>&1; then
             echo "PACS is ready."
             break
         fi
@@ -144,6 +157,7 @@ run_suite "Ad-hocPeers" "${SCRIPT_DIR}/test-adhoc-peers.sh"
 run_suite "Ad-hocCMoveE2E" "${SCRIPT_DIR}/test-adhoc-cmove.sh"
 run_suite "TransferSyntax" "${SCRIPT_DIR}/test-transfer-syntax.sh"
 run_suite "LoadSmoke"    "${SCRIPT_DIR}/test-load-smoke.sh"
+run_suite "ProtocolCoverage" "${SCRIPT_DIR}/test-protocol-coverage.sh"
 run_suite "TLS"          "${SCRIPT_DIR}/test-tls.sh"
 
 # ── Final Summary ─────────────────────────────────────

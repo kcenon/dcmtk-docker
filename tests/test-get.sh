@@ -47,6 +47,24 @@ check_content() {
     diff -u "$expected" "$output"
 }
 
+get_series() {
+    local study="$1" series="$2" output="$3" log="$4"
+    timeout 60 getscu -v -S -to 5 -ta 10 -td 20 -aet "$MY_AE" -aec "$PACS_AE" \
+        -od "$output" "$PACS_HOST" "$PACS_PORT" \
+        -k QueryRetrieveLevel=SERIES -k "StudyInstanceUID=$study" \
+        -k "SeriesInstanceUID=$series" > "$log" 2>&1 || return 1
+    grep -Eq 'Received C-GET Response \(Success\)' "$log"
+}
+
+get_image() {
+    local study="$1" series="$2" sop="$3" output="$4" log="$5"
+    timeout 60 getscu -v -S -to 5 -ta 10 -td 20 -aet "$MY_AE" -aec "$PACS_AE" \
+        -od "$output" "$PACS_HOST" "$PACS_PORT" \
+        -k QueryRetrieveLevel=IMAGE -k "StudyInstanceUID=$study" \
+        -k "SeriesInstanceUID=$series" -k "SOPInstanceUID=$sop" > "$log" 2>&1 || return 1
+    grep -Eq 'Received C-GET Response \(Success\)' "$log"
+}
+
 for modality in ct mr cr; do
     case "$modality" in
         ct) study="$MANIFEST_CT_STUDY_UID"; count="$MANIFEST_CT_COUNT" ;;
@@ -67,5 +85,33 @@ for modality in ct mr cr; do
     run_test "${modality} exact SOP UIDs, metadata and full PixelData" 'C-GET' check_content \
         "${WORK}/${modality}" "$expected" "${WORK}/${modality}-actual.tsv" || true
 done
+
+mkdir -p "${WORK}/mr-t1" "${WORK}/mr-t1-src"
+cp "${TEST_DATA_DIR}/mr/mr_pat002_s1_"*.dcm "${WORK}/mr-t1-src/"
+dicom_manifest "${WORK}/mr-t1-expected.tsv" "${WORK}/mr-t1-src"
+run_test 'mr T1 series (SERIES level) returns final Success' 'C-GET' get_series \
+    "$MANIFEST_MR_STUDY_UID" "$MANIFEST_MR_T1_SERIES_UID" "${WORK}/mr-t1" "${WORK}/mr-t1.log" || true
+run_test "mr T1 series has exactly ${MANIFEST_MR_T1_COUNT} instances" 'C-GET' check_count \
+    "${WORK}/mr-t1" "$MANIFEST_MR_T1_COUNT" || true
+run_test 'mr T1 series exact SOP UIDs, metadata and full PixelData' 'C-GET' check_content \
+    "${WORK}/mr-t1" "${WORK}/mr-t1-expected.tsv" "${WORK}/mr-t1-actual.tsv" || true
+
+mkdir -p "${WORK}/cr-img1" "${WORK}/cr-img1-src"
+cp "${TEST_DATA_DIR}/cr/cr_pat003_1.dcm" "${WORK}/cr-img1-src/"
+dicom_manifest "${WORK}/cr-img1-expected.tsv" "${WORK}/cr-img1-src"
+run_test 'cr single instance (IMAGE level) returns final Success' 'C-GET' get_image \
+    "$MANIFEST_CR_STUDY_UID" "$MANIFEST_CR_SERIES_UID" "${MANIFEST_CR_SERIES_UID}.1" \
+    "${WORK}/cr-img1" "${WORK}/cr-img1.log" || true
+run_test 'cr single instance (IMAGE level) has exactly 1 instance' 'C-GET' check_count \
+    "${WORK}/cr-img1" 1 || true
+run_test 'cr single instance exact SOP UID, metadata and full PixelData' 'C-GET' check_content \
+    "${WORK}/cr-img1" "${WORK}/cr-img1-expected.tsv" "${WORK}/cr-img1-actual.tsv" || true
+
+mkdir -p "${WORK}/nonexistent"
+run_test 'nonexistent study returns final Success' 'C-GET' get_study \
+    "$MANIFEST_NONEXISTENT_STUDY_UID" "${WORK}/nonexistent" "${WORK}/nonexistent.log" || true
+run_test 'nonexistent study receives 0 instances' 'C-GET' check_count \
+    "${WORK}/nonexistent" 0 || true
+
 print_summary 'C-GET'
 [ "$TEST_FAILED" -eq 0 ]

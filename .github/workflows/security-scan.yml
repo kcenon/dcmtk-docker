@@ -1,0 +1,72 @@
+name: Scheduled Security Scan
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Trivy scan (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build image for scan
+        id: build
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: docker build -t "dcmtk-docker:scan-${ARCH}" .
+      - name: Report all CRITICAL and HIGH CVEs (including unfixed)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'image'
+          image-ref: dcmtk-docker:scan-${{ matrix.arch }}
+          format: 'table'
+          exit-code: '0'
+          ignore-unfixed: false
+          severity: 'CRITICAL,HIGH'
+      - name: Scan image for fixable CRITICAL and HIGH CVEs
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'image'
+          image-ref: dcmtk-docker:scan-${{ matrix.arch }}
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: 'CRITICAL,HIGH'
+      - name: Generate full vulnerability report (JSON)
+        if: always() && steps.build.outcome == 'success'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'image'
+          image-ref: dcmtk-docker:scan-${{ matrix.arch }}
+          format: 'json'
+          output: trivy-report-${{ matrix.arch }}.json
+      - name: Generate SPDX SBOM
+        if: always() && steps.build.outcome == 'success'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'image'
+          image-ref: dcmtk-docker:scan-${{ matrix.arch }}
+          format: 'spdx-json'
+          output: sbom-${{ matrix.arch }}.spdx.json
+      - name: Upload scheduled security evidence (${{ matrix.arch }})
+        if: always() && steps.build.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scheduled-security-evidence-${{ matrix.arch }}
+          path: |
+            sbom-${{ matrix.arch }}.spdx.json
+            trivy-report-${{ matrix.arch }}.json

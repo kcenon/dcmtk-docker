@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27
+
+### Added
+- Native multi-arch OCI release pipeline (`.github/workflows/release-image.yml`) building `linux/amd64` and `linux/arm64` on native GitHub runners with single-build scan-then-push integrity, SLSA build provenance (`actions/attest-build-provenance`), and SPDX SBOM attestations (`actions/attest-sbom`), plus weekly Trivy monitoring (`.github/workflows/security-scan.yml`) and `.github/dependabot.yml`. (#179)
+- Dedicated security disclosure policy (`SECURITY.md`), opt-in fail-fast strict/inbound flags (`EXTRA_PEERS_ALLOW_INBOUND`, `EXTRA_PEERS_STRICT`) for ad-hoc peers, and live container security/host hardening verification in CI (`ReadonlyRootfs=true`, `cap_drop=ALL`, non-root UID, `noexec` `/tmp`). (#180)
+- Deep DICOM protocol coverage suite (`tests/test-protocol-coverage.sh`, `./pacs.sh test protocol-coverage`) testing RGB Secondary Capture, 4-frame UltrasoundMultiframeImageStorage, BasicTextSRStorage, UTF-8 `ISO_IR 192`, private tags, `4096B` `MaxPDUSize` fragmentation, unsupported transfer syntax rejection, and duplicate SOP Instance UID overwrite, plus Patient Root Q/R, `?`/date-range filters, `IMAGE`-level C-MOVE/C-GET, and `MoveDestinationUnknown` refusal across `test-find.sh`, `test-move.sh`, and `test-get.sh`. (#183)
+- Repository governance controls: `.github/CODEOWNERS`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/{config,bug_report}.yml`, inline SHA-pinned `.github/workflows/doc-audit.yml`, and automated SHA-pinning enforcement in `.github/workflows/static-analysis.yml`.
+
+### Changed
+- Enforced full least-privilege runtime hardening across all 5 containers (`test-client` now runs as `${HOST_UID:-10001}:${HOST_GID:-10001}` + group `10001`, `cap_drop: [ALL]`, `no-new-privileges:true`, `read_only: true`, explicit `noexec` `/tmp`), scoped `Dockerfile` `chown` exclusively to `/dicom` while keeping `/etc/dcmtk` `root:root`, symlinked `/usr/bin/dcmqrscp -> /usr/local/bin/dcmqrscp`, and trimmed host-only CI helpers via `.dockerignore`. (#179, #180)
+- Expanded `docker-compose.tls.yml` mutual TLS (`+tls` / `+cf` / `-rc`) across `pacs-server`, `pacs-server-2`, and `storescp-receiver`, added `flock`-serialized `gen-certs.sh`, enabled fail-fast TLS readiness/routing in `pacs.sh echo` and `wait-for-pacs.sh`, and verified negative plaintext/rogue-CA rejections and mTLS C-MOVE. (#180, #181)
+- Hardened `scripts/entrypoint.sh`, `scripts/generate-worklist.sh`, and `scripts/generate-test-data.sh` with startup 0-byte crash-orphan `.dcm` cleanup, full `seed/` + `index.dat` rebuild on `.indexed` signature changes, fail-fast `dcmqridx` error capture, `.worklist.sig` verification, exact 13-file `dcmdump` completeness validation, and simulated crash-orphan/live-load restart/re-seed recovery tests. (#182)
+- Eliminated blind `sleep`s and weak assertions across `tests/test-{helpers,move,adhoc-cmove,find,store,tls,tls-runtime}.sh`, `pacs.sh`, and `scripts/test-negative-verdicts.sh` (`wait_for_receiver_count` polling, `find-positive-aborted` fault guard, atomic `awk` `.env` update, nonzero unhealthy timeout). (#181)
+
+### Documentation
+- Documented the protocol capability and boundary matrix in `docs/07_dicom_operations.md`, persistence/crash-recovery boundaries and `--fuzz=0` patch policy in `docs/06_dcmqridx_behavior.md` and `docs/08_test_suite.md`, non-root/mTLS security model in `docs/10_security.md` and `docs/ARCHITECTURE*.md`, and updated CI/governance invariants in `RELEASE.md`, `AGENTS.md`, `README.md`, and `README.kr.md`. (#179, #180, #181, #182, #183)
+
 ## [0.4.1] - 2026-12-27
 
 ### Fixed
@@ -120,7 +137,8 @@ a two-PACS topology plus a `storescp` C-MOVE receiver and a test-client SCU cont
 deterministic synthetic CT/MR/CR data, an opt-in AE-whitelist restricted profile, and a
 scripted DIMSE test suite with receiver-side C-MOVE verification.
 
-[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.4.1...develop
+[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.5.0...develop
+[0.5.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/kcenon/dcmtk-docker/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.2.0...v0.3.0
