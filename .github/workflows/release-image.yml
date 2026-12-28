@@ -424,18 +424,18 @@ jobs:
         run: |
           set -euo pipefail
           {
-            printf '### Published OCI Image (`%s:%s`)\n\n' "${IMAGE}" "${REF_NAME}"
+            printf '### Published OCI Image (\140%s:%s\140)\n\n' "${IMAGE}" "${REF_NAME}"
             printf '| Artifact | Digest |\n'
             printf '|----------|--------|\n'
-            printf '| Multi-arch Index | `%s` |\n' "${INDEX_DIGEST}"
-            printf '| `linux/amd64` | `%s` |\n' "${AMD64_DIGEST}"
-            printf '| `linux/arm64` | `%s` |\n\n' "${ARM64_DIGEST}"
-            printf '```bash\n'
+            printf '| Multi-arch Index | \140%s\140 |\n' "${INDEX_DIGEST}"
+            printf '| \140linux/amd64\140 | \140%s\140 |\n' "${AMD64_DIGEST}"
+            printf '| \140linux/arm64\140 | \140%s\140 |\n\n' "${ARM64_DIGEST}"
+            printf '\140\140\140bash\n'
             printf 'docker pull %s:%s\n' "${IMAGE}" "${REF_NAME}"
             printf 'gh attestation verify oci://%s:%s --owner %s\n' "${IMAGE}" "${REF_NAME}" "${REPO_OWNER}"
             printf 'gh attestation verify oci://%s@%s --owner %s --predicate-type https://spdx.dev/Document\n' "${IMAGE}" "${AMD64_DIGEST}" "${REPO_OWNER}"
             printf 'gh attestation verify oci://%s@%s --owner %s --predicate-type https://spdx.dev/Document\n' "${IMAGE}" "${ARM64_DIGEST}" "${REPO_OWNER}"
-            printf '```\n'
+            printf '\140\140\140\n'
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Clean up GHCR smoke resources
         if: always()
