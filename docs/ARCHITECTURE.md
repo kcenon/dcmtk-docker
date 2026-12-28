@@ -1,7 +1,7 @@
 ---
 doc_id: "DCM-ARCH-001"
 doc_title: "Architecture Documentation - dcmtk-docker"
-doc_version: "0.8.1"
+doc_version: "0.9.0"
 doc_date: "2026-12-28"
 doc_status: "Released"
 project: "dcmtk-docker"
@@ -10,9 +10,9 @@ category: "ARCH"
 
 # Architecture Documentation - dcmtk-docker
 
-> **SSOT**: This document is the single source of truth for **Architecture Documentation - dcmtk-docker** (`v0.8.1`).
+> **SSOT**: This document is the single source of truth for **Architecture Documentation - dcmtk-docker** (`v0.9.0`).
 
-> **Version:** 0.8.1
+> **Version:** 0.9.0
 > **Last Updated:** 2026-12-28
 > **Language:** **English** | [한국어](ARCHITECTURE.kr.md)
 
@@ -35,15 +35,15 @@ category: "ARCH"
 
 `dcmtk-docker` provides a containerized, deterministic DICOM network test environment built on `debian:trixie-slim` and DCMTK `3.6.9-*`. It runs five Docker Compose services connected on an isolated bridge network (`dicom-net`) to support DIMSE verification, storage, query/retrieve (C-MOVE and C-GET), Modality Worklist (MWL), lossless compressed transfer syntaxes, and opt-in TLS and AE-whitelist security profiles.
 
-| Component | Baseline (`v0.8.1`) | Source of Truth |
+| Component | Baseline (`v0.9.0`) | Source of Truth |
 |-----------|---------------------|-----------------|
 | Base Image | `debian:trixie-slim` (digest pinned) | [`Dockerfile`](../Dockerfile) |
 | DICOM Toolkit | DCMTK `3.6.9-*` (`apt`, security revisions accepted) | [`Dockerfile`](../Dockerfile), [`09_configuration.md`](09_configuration.md) |
 | PACS Patch | C++17 `atomic-store-filenames.patch` on `dcmqrscp` | [`patches/build-pacs.sh`](../patches/build-pacs.sh) |
-| Runtime Users | Non-root `pacs:pacs` (`10001:10001`) for SCPs; `${HOST_UID:-10001}` (group `10001`) for `test-client` | [`Dockerfile`](../Dockerfile), [`docker-compose.yml`](../docker-compose.yml) |
+| Runtime Users | Non-root `pacs:pacs` (`10001:10001`) for SCPs; `${HOST_UID:-10001}` (group `10001`) for `test-client` (`10001:10001` in standalone Compose) | [`Dockerfile`](../Dockerfile), [`docker-compose.yml`](../docker-compose.yml), [`docker-compose.standalone.yml`](../docker-compose.standalone.yml) |
 | Services | 5 services (`pacs-server`, `pacs-server-2`, `storescp-receiver`, `mwl-server`, `test-client`) | [`docker-compose.yml`](../docker-compose.yml) |
-| Network & Volumes | 1 bridge (`dicom-net`), 4 named volumes (`pacs-data`, `pacs2-data`, `received-data`, `worklist-data`) | [`docker-compose.yml`](../docker-compose.yml) |
-| Overlays | `docker-compose.tls.yml`, `docker-compose.restricted.yml` | [`10_security.md`](10_security.md) |
+| Network & Volumes | 1 bridge (`dicom-net`), 4 named volumes (`pacs-data`, `pacs2-data`, `received-data`, `worklist-data`) plus `testdata` in standalone Compose | [`docker-compose.yml`](../docker-compose.yml), [`docker-compose.standalone.yml`](../docker-compose.standalone.yml) |
+| Overlays | `docker-compose.ghcr.yml`, `docker-compose.tls.yml`, `docker-compose.restricted.yml` | [`05_usage_guide.md`](05_usage_guide.md), [`10_security.md`](10_security.md) |
 | License | MIT | [`LICENSE`](../LICENSE) |
 
 ---
@@ -61,7 +61,7 @@ All five Compose services are built from a single multi-stage [`Dockerfile`](../
 
 1. **`base` stage**: Starts from a digest-pinned `debian:trixie-slim` image, installs `dcmtk=${DCMTK_PACKAGE_VERSION}` (default `3.6.9-*`), `gettext-base` (`envsubst`), `netcat-openbsd` (`nc`), and `openssl`, and records the installed package revision in `/usr/share/doc/dcmtk/package-version.txt`. SCU and codec binaries (`echoscu`, `storescu`, `findscu`, `movescu`, `getscu`, `storescp`, `wlmscpfs`, `dcmcjpeg`, `dcmcjpls`, `dcmcrle`, `dcmdjpeg`, `dcmdjpls`, `dcmdrle`, `dcmconv`, `dcmdump`, `dump2dcm`, `dcmqridx`) remain the distribution binaries.
 2. **`pacs-source` and `pacs-build` stages**: Enable `deb-src`, fetch the exact matching Debian `dcmtk` source package and `libdcmtk-dev`, and invoke [`patches/build-pacs.sh`](../patches/build-pacs.sh). That script first runs [`patches/test-filename-reservation.cc`](../patches/test-filename-reservation.cc) against the unpatched distribution library to confirm the upstream race defect (`allocations=128 reserved=0`), applies [`patches/atomic-store-filenames.patch`](../patches/atomic-store-filenames.patch) (`--fuzz=0`, per-PID re-seeding across `fork()`, `EINTR`/`EEXIST` retries, `open(..., O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0640)` in `dcmqrdb/libsrc/dcmqrdbi.cc`), compiles a static C++17 `dcmqrscp` binary with OpenSSL and built-in dictionary support, and passes `filename-reservation-test` (`first_unique=16 mode_ok=128 reserved=128`).
-3. **Final image**: Copies the patched `/usr/local/bin/dcmqrscp`, source copyright, and patch file, symlinks `/usr/bin/dcmqrscp` to `/usr/local/bin/dcmqrscp`, creates non-root `pacs:pacs` (uid/gid `10001`), copies `config/` (kept read-only `root:root`) and runtime `scripts/`, grants `/dicom` ownership to `pacs:pacs`, and sets `USER 10001:10001`.
+3. **Final image**: Copies the patched `/usr/local/bin/dcmqrscp`, source copyright, patch file, and `VERSION` (`/usr/share/doc/dcmtk/dcmtk-docker-version.txt`), symlinks `/usr/bin/dcmqrscp` to `/usr/local/bin/dcmqrscp`, creates non-root `pacs:pacs` (uid/gid `10001`), copies `config/` and compliance `tests/` (both kept read-only `root:root`) plus runtime `scripts/` (including role-aware `scripts/healthcheck-container.sh` declared in `HEALTHCHECK`), grants `/dicom` ownership to `pacs:pacs`, and sets `USER 10001:10001`.
 
 ### Entrypoint Dispatch (`scripts/entrypoint.sh`)
 

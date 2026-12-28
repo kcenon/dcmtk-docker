@@ -7,8 +7,8 @@ line on `main` and integrated through `develop`:
 
 | Version | Supported | Notes |
 |---------|-----------|-------|
-| `0.8.x` (latest on `main`) | Yes | Digest-pinned `debian:trixie-slim` with `dcmtk=3.6.9-*` security updates |
-| `< 0.8.0` | No | Upgrade to the latest tagged release |
+| `0.9.x` (latest on `main`) | Yes | Digest-pinned `debian:trixie-slim` with `dcmtk=3.6.9-*` security updates |
+| `< 0.9.0` | No | Upgrade to the latest tagged release |
 
 ## Reporting a Vulnerability
 

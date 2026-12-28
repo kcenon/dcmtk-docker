@@ -58,11 +58,26 @@ immutable, verified release boundary.
    index under `vX.Y.Z`, `X.Y.Z`, `X.Y`, `latest`, and `sha-<short>` and signs
    index provenance (verifiable with
    `gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker:vX.Y.Z --owner kcenon`).
+   Finally, `verify-published-image` closes the release loop automatically: it
+   confirms unauthenticated anonymous OCI manifest access (`HTTP 200`), pulls
+   `ghcr.io/kcenon/dcmtk-docker:vX.Y.Z` without registry login, runs hardened
+   single-container `HEALTHCHECK` + `C-ECHO` and isolated
+   `docker-compose.standalone.yml` runtime smoke, runs `gh attestation verify`
+   on the index SLSA provenance and both `amd64`/`arm64` SPDX SBOMs, and writes
+   a Markdown digest summary table to `$GITHUB_STEP_SUMMARY`.
    In parallel, promoting to `main` triggers `.github/workflows/security-scan.yml`
    to refresh `refs/heads/main` Trivy SARIF analyses across `amd64` and `arm64`.
-6. **Publish GitHub Release & verify**: create the GitHub Release for `vX.Y.Z`
-   matching `CHANGELOG.md` notes and verify the `Release OCI Image` workflow
-   succeeds.
+6. **Publish GitHub Release with standalone Compose asset & verify**: create the
+   GitHub Release for `vX.Y.Z` matching `CHANGELOG.md` notes and attach
+   `docker-compose.standalone.yml` as an immutable release asset so external
+   consumers can fetch
+   `https://github.com/kcenon/dcmtk-docker/releases/download/vX.Y.Z/docker-compose.standalone.yml`:
+   ```bash
+   gh release create vX.Y.Z docker-compose.standalone.yml \
+     --target main --title "vX.Y.Z" --notes-file release-notes.md
+   ```
+   Verify all 5 jobs of the `Release OCI Image` workflow (including
+   `verify-published-image` and its `$GITHUB_STEP_SUMMARY` digest table) succeed.
 7. **Keep `develop` aligned without force pushes**: if `main` receives a
    release commit (`--merge` or hotfix) that `develop` lacks, open a normal PR
    from `main` to `develop` (or fast-forward via PR) so `origin/main` remains an
@@ -127,7 +142,10 @@ git show main:VERSION                       # the new X.Y.Z
 git describe --tags origin/main             # vX.Y.Z
 git show main:LICENSE | head -n 5           # present
 gh issue list --state open                  # milestone issues closed
-gh run list -w "Release OCI Image" -L 1     # completed / success
+gh run list -w "Release OCI Image" -L 1     # completed / success (all 5 jobs incl. verify-published-image)
+gh release view vX.Y.Z --json tagName,isDraft,isPrerelease,assets,url
+curl -fsSLI -o /dev/null -w '%{http_code}\n' \
+  https://github.com/kcenon/dcmtk-docker/releases/download/vX.Y.Z/docker-compose.standalone.yml
 gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker:vX.Y.Z --owner kcenon
 gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker@<arch-digest> --owner kcenon --predicate-type https://spdx.dev/Document
 ```

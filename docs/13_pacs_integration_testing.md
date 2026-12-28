@@ -574,14 +574,15 @@ an empty `index.dat` rather than re-seeding `PAT001`–`PAT003`.
 ### Pattern A — GitHub Actions Using Prebuilt GHCR Image (Fastest CI Startup)
 
 Instead of compiling patched C++17 `dcmqrscp` from source on every downstream
-CI run (~3–4 minutes), check out `dcmtk-docker` pinned to a release tag and
-override the Compose image with the signed multi-arch (`amd64`/`arm64`) GHCR
-image `ghcr.io/kcenon/dcmtk-docker:v0.8.1`:
+CI run (~3–4 minutes), use either the checked-in `docker-compose.ghcr.yml`
+overlay (`./pacs.sh up --ghcr`) or the release-attached
+`docker-compose.standalone.yml` file backed by the signed multi-arch
+(`amd64`/`arm64`) GHCR image `ghcr.io/kcenon/dcmtk-docker:v0.9.0`:
 
 > **Supply-chain note:** Pin external GitHub Actions (`actions/checkout`,
 > `actions/upload-artifact`) to full 40-character commit SHAs and pin
-> `dcmtk-docker` to a tagged release (`ref: v0.8.1`) or an immutable GHCR
-> digest (`ghcr.io/kcenon/dcmtk-docker:v0.8.1@sha256:...`).
+> `dcmtk-docker` to a tagged release (`ref: v0.9.0`) or an immutable GHCR
+> digest (`ghcr.io/kcenon/dcmtk-docker:v0.9.0@sha256:...`).
 
 ```yaml
 name: External PACS Integration Tests
@@ -600,24 +601,13 @@ jobs:
         uses: actions/checkout@<40-char-commit-sha>
         with:
           repository: kcenon/dcmtk-docker
-          ref: v0.8.1
+          ref: v0.9.0
           path: dcmtk-docker
 
-      - name: Start prebuilt dcmtk-docker stack (no C++ rebuild)
+      - name: Start prebuilt dcmtk-docker stack (official GHCR overlay)
         working-directory: dcmtk-docker
         run: |
-          cat > docker-compose.ghcr.yml <<'EOF'
-          services:
-            pacs-server:       { image: ghcr.io/kcenon/dcmtk-docker:v0.8.1 }
-            pacs-server-2:     { image: ghcr.io/kcenon/dcmtk-docker:v0.8.1 }
-            storescp-receiver: { image: ghcr.io/kcenon/dcmtk-docker:v0.8.1 }
-            mwl-server:        { image: ghcr.io/kcenon/dcmtk-docker:v0.8.1 }
-            test-client:       { image: ghcr.io/kcenon/dcmtk-docker:v0.8.1 }
-          EOF
-          cp env.default .env
-          HOST_UID="$(id -u)" HOST_GID="$(id -g)" \
-            docker compose -f docker-compose.yml -f docker-compose.ghcr.yml \
-            up -d --no-build --wait --wait-timeout 120
+          ./pacs.sh up --ghcr
           ./pacs.sh status
 
       - name: Run SUT PACS integration suite
@@ -654,8 +644,15 @@ jobs:
       - name: Tear down PACS stack
         if: always()
         working-directory: dcmtk-docker
-        run: |
-          docker compose -f docker-compose.yml -f docker-compose.ghcr.yml down -v --remove-orphans
+        run: ./pacs.sh clean
+```
+
+To skip checking out `dcmtk-docker` altogether in CI, download the immutable
+standalone Compose asset directly from the GitHub Release:
+
+```bash
+curl -fsSLO https://github.com/kcenon/dcmtk-docker/releases/download/v0.9.0/docker-compose.standalone.yml
+docker compose -f docker-compose.standalone.yml up -d --wait --wait-timeout 180
 ```
 
 ### Pattern B — Test-Runner Lifecycle Checklist

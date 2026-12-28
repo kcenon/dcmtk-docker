@@ -48,14 +48,82 @@ category: "GUID"
 
 ## 2. 빠른 시작 및 기동 구조
 
-### 최초 실행
+### 컨테이너 소비 방식 (3단계)
+
+서명된 멀티아키텍처(`linux/amd64`, `linux/arm64`) 이미지가
+`ghcr.io/kcenon/dcmtk-docker`에 게시되어 있으며, `/etc/dcmtk` 템플릿,
+`/tests` 테스트 스위트, 역할 인식 `HEALTHCHECK`(`healthcheck-container.sh`)가
+이미지에 내장되어 있습니다.
+
+#### 1단계: 단일 컨테이너 보안 강화 `docker run`
+
+Docker Compose 없이 단일 DICOM SCP를 즉시 실행합니다(`--read-only` 사용 시
+비루트 `10001:10001` 프로세스가 시드와 `index.dat`를 쓸 수 있도록
+`-v /dicom/db`를 함께 지정):
+
+```bash
+# 기본 PACS (ROLE=pacs-server)
+docker run -d --name dcmtk-pacs \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m -v /dicom/db \
+  -p 127.0.0.1:11112:11112 ghcr.io/kcenon/dcmtk-docker:v0.9.0
+
+# 독립 Store SCP 수신기 (ROLE=storescp)
+docker run -d --name dcmtk-storescp \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m -v /dicom/received \
+  -e ROLE=storescp -e AE_TITLE=STORE_SCP -e STORAGE_DIR=/dicom/received \
+  -p 127.0.0.1:11114:11112 ghcr.io/kcenon/dcmtk-docker:v0.9.0
+
+# 독립 Modality Worklist SCP (ROLE=worklist)
+docker run -d --name dcmtk-wlm \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m -v /dicom/worklist \
+  -e ROLE=worklist -e AE_TITLE=DCMTK_WLM \
+  -p 127.0.0.1:11115:11112 ghcr.io/kcenon/dcmtk-docker:v0.9.0
+```
+
+#### 2단계: 단일 Compose 파일 5개 서비스 기동 (저장소 복제 불필요)
+
+GitHub Release에 첨부된 `docker-compose.standalone.yml`만 받아 바로 5개 서비스를
+기동합니다(내장 `/etc/dcmtk`, `/tests` 및 네임드 볼륨 `testdata:/dicom/testdata` 사용):
+
+```bash
+curl -fsSLO https://github.com/kcenon/dcmtk-docker/releases/download/v0.9.0/docker-compose.standalone.yml
+docker compose -f docker-compose.standalone.yml up -d --wait
+
+# 사전 시딩된 아카이브 대상 내장 스위트 즉시 실행
+docker compose -f docker-compose.standalone.yml exec -T test-client /tests/test-echo.sh
+docker compose -f docker-compose.standalone.yml exec -T test-client /tests/test-find.sh
+docker compose -f docker-compose.standalone.yml exec -T test-client /tests/test-get.sh
+```
+
+> **참고:** 초기 기동 직후 `pacs-server`에는 3개 스터디(13건)가 사전 색인되어
+> 있으므로 `test-echo.sh`, `test-find.sh`, `test-move.sh`, `test-get.sh`,
+> `test-worklist.sh`, `test-protocol-coverage.sh`는 바로 통과합니다.
+> `test-store.sh`와 `test-all.sh`는 빈 PACS 아카이브가 필요하므로(`./pacs.sh test`는
+> 자동 초기화) 독립 Compose에서는 `/dicom/db`를 0바이트 `.indexed` 마커로 비운 뒤
+> 실행하세요.
+
+#### 공급망 증명(Attestation) 검증
+
+```bash
+gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker:v0.9.0 --owner kcenon
+gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker@<arch-digest> \
+  --owner kcenon --predicate-type https://spdx.dev/Document
+```
+
+### 3단계: 저장소 복제 실행 (`pacs.sh`)
 
 ```bash
 # 저장소 복제 및 이동
 git clone https://github.com/kcenon/dcmtk-docker.git
 cd dcmtk-docker
 
-# 전체 서비스 빌드·기동 및 헬스 대기 (.env 없으면 env.default 자동 복사)
+# 사전 빌드된 GHCR 이미지로 빠르게 기동 (로컬 C++ 빌드 생략)
+./pacs.sh up --ghcr
+
+# 또는 Dockerfile에서 로컬 빌드 (Dockerfile·patches/ 수정 시)
 ./pacs.sh up
 ```
 
@@ -114,7 +182,7 @@ cd dcmtk-docker
 
 | 명령 | 설명 |
 |------|------|
-| `./pacs.sh up` | `.env` 자동 준비, 이미지 빌드·기동, 전체 서비스 `healthy` 대기 |
+| `./pacs.sh up [--ghcr \| --pull \| --build]` | `.env` 자동 준비, 서비스 기동 (`--ghcr` GHCR 이미지·`--no-build`, `--pull` 강제 풀, `--build` 로컬 빌드), 전체 `healthy` 대기 |
 | `./pacs.sh down` | 모든 서비스 중지 (볼륨 보존) |
 | `./pacs.sh status` | 서비스별 헬스 상태, AE Title, 게시 포트 표 출력 |
 | `./pacs.sh test [suite]` | 테스트 스위트 실행 (`all`, `echo`, `store`, `find`, `move`, `get`, `pixeldata`, `transfer-syntax`, `load-smoke`, `concurrent-store`, `worklist`, `adhoc-peers`, `adhoc-cmove`, `protocol-coverage`, `tls`) |
@@ -544,7 +612,7 @@ bash scripts/test-storage-recovery.sh
 
 ### 7.5 CI/CD 파이프라인 연동
 
-> **공급망 권장사항:** 외부 워크플로에 도입할 때는 `actions/checkout`과 `actions/upload-artifact`를 태그 대신 전체 40자 커밋 SHA로 고정하고, `dcmtk-docker` `ref:` 역시 태그된 릴리스(예: `v0.8.1`)로 핀닝하세요.
+> **공급망 권장사항:** 외부 워크플로에 도입할 때는 `actions/checkout`과 `actions/upload-artifact`를 태그 대신 전체 40자 커밋 SHA로 고정하고, `dcmtk-docker` `ref:` 역시 태그된 릴리스(예: `v0.9.0`)로 핀닝하세요.
 
 ```yaml
 name: PACS Integration Tests
@@ -558,12 +626,12 @@ jobs:
       - uses: actions/checkout@<40-char-commit-sha>
         with:
           repository: kcenon/dcmtk-docker
-          ref: v0.8.1
+          ref: v0.9.0
           path: dcmtk-docker
 
-      - name: Start PACS environment
+      - name: Start PACS environment (prebuilt GHCR image)
         working-directory: dcmtk-docker
-        run: ./pacs.sh up
+        run: ./pacs.sh up --ghcr
 
       - name: Run DICOM tests
         working-directory: dcmtk-docker

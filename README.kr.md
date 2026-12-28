@@ -1,6 +1,6 @@
 # DCMTK PACS 테스트 환경
 
-**Status: active** | **최신 릴리스:** [v0.8.1](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.8.1) ([변경 이력](CHANGELOG.md))
+**Status: active** | **최신 릴리스:** [v0.9.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.9.0) ([변경 이력](CHANGELOG.md))
 
 **언어:** [English](README.md) | **한국어**
 
@@ -18,14 +18,32 @@ Docker 네트워크에 기동합니다.
 
 ## 빠른 시작
 
-```bash
-# 1. 모든 서비스 시작 (필요 시 .env 자동 생성)
-./pacs.sh up
+서명된 멀티아키텍처(`linux/amd64`, `linux/arm64`) 이미지가 `ghcr.io/kcenon/dcmtk-docker`에 게시되어 있으며, 목적에 따라 세 가지 실행 방식 중 하나를 선택할 수 있습니다:
 
-# 2. 전체 테스트 스위트 실행
+**1. 단일 컨테이너 PACS (`docker run`, 보안 강화):**
+```bash
+docker run -d --name dcmtk-pacs \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m -v /dicom/db \
+  -p 127.0.0.1:11112:11112 ghcr.io/kcenon/dcmtk-docker:v0.9.0
+```
+
+**2. 단일 Compose 파일 5개 서비스 기동 (저장소 복제 불필요):**
+```bash
+curl -fsSLO https://github.com/kcenon/dcmtk-docker/releases/download/v0.9.0/docker-compose.standalone.yml
+docker compose -f docker-compose.standalone.yml up -d --wait
+docker compose -f docker-compose.standalone.yml exec -T test-client /tests/test-echo.sh
+```
+
+**3. 저장소 복제 실행 (사전 빌드 GHCR 이미지 또는 로컬 소스 빌드):**
+```bash
+# GHCR 이미지로 로컬 빌드 없이 기동 (소스에서 직접 빌드하려면 `./pacs.sh up`)
+./pacs.sh up --ghcr
+
+# 전체 테스트 스위트 실행
 ./pacs.sh test
 
-# 3. 서비스 상태 확인
+# 서비스 상태 확인
 ./pacs.sh status
 ```
 
@@ -101,7 +119,7 @@ DICOMweb, MPPS, Storage Commitment 워크플로는 [Orthanc](https://www.orthanc
 
 | 명령 | 동작 |
 |------|------|
-| `./pacs.sh up` | `.env` 자동 설정, 이미지 빌드 및 서비스 기동, 헬스 대기 |
+| `./pacs.sh up [--ghcr \| --pull \| --build]` | `.env` 자동 설정, 서비스 기동 (`--ghcr` GHCR 이미지, `--pull` 태그 갱신, 기본 로컬 빌드), 헬스 대기 |
 | `./pacs.sh down` | 모든 서비스 중지 |
 | `./pacs.sh status` | 서비스 상태, 포트, AE Title 출력 |
 | `./pacs.sh test [suite]` | 테스트 실행 (`all`, `echo`, `store`, `find`, `move`, `get`, `pixeldata`, `transfer-syntax`, `load-smoke`, `concurrent-store`, `worklist`, `adhoc-peers`, `adhoc-cmove`, `protocol-coverage`, `tls`) |

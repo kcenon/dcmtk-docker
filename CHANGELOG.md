@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-28
+
+### Added
+- Self-contained OCI image distribution: un-ignored `tests/` in `.dockerignore`, baked `/tests/*.sh` (`root:root`, `0755`) and `VERSION` (`/usr/share/doc/dcmtk/dcmtk-docker-version.txt`, `0644`) into `Dockerfile`, added role-aware `scripts/healthcheck-container.sh` (`pacs-server`, `storescp` cleartext/mTLS, `worklist`, `test-client`, `custom`, fail-closed unknown/empty `ROLE`) with a native `Dockerfile` `HEALTHCHECK`, and extended `.github/actions/verify-image-hygiene/action.yml` across `amd64` and `arm64`. (#214, #220)
+- Container-first Compose consumption modes: added `docker-compose.ghcr.yml` (prebuilt GHCR overlay composable with TLS/restricted overlays), zero-clone `docker-compose.standalone.yml` (no host bind mounts, named `testdata:/dicom/testdata` volume, `10001:10001` non-root hardening, loopback `PACS_BIND_ADDR:-127.0.0.1`), `PACS_USE_GHCR`/`PACS_GHCR_IMAGE`/`PACS_IMAGE_TAG`/`PACS_PULL_POLICY` in `env.default`, and `./pacs.sh up [--ghcr | --pull | --build]` with automatic `--no-build` label preservation across `up`, `reset`, and `add-peer`. (#215, #221)
+- Closed-loop container distribution CI verification: added hardened single-container `docker run` built-in `HEALTHCHECK` + `C-ECHO` and isolated standalone `docker-compose.standalone.yml` smoke gates to `.github/workflows/test-isolation.yml`, and added `verify-published-image` (`timeout-minutes: 15`) to `.github/workflows/release-image.yml` covering unauthenticated GHCR manifest HTTP 200 checks, live pulled standalone runtime smoke, SLSA/SPDX `gh attestation verify`, and `$GITHUB_STEP_SUMMARY` digest tables. (#216, #222)
+- Stdlib-only host unit and governance tests: added `scripts/tests/test_healthcheck_container.py`, expanded `scripts/tests/test_pacs_compose_files.py` and `scripts/tests/test_pacs_cli.py` for GHCR CLI flags and `--no-build` label preservation, and extended `scripts/tests/test_governance_docs.py` to enforce `VERSION` tag parity across `docker-compose.ghcr.yml`, `docker-compose.standalone.yml`, and `env.default` plus standalone Compose security/zero-bind-mount invariants. (#217, #223)
+
+### Documentation
+- Documented all 3 container consumption paths (single-container hardened `docker run`, standalone `docker-compose.standalone.yml` release asset, and repository checkout `./pacs.sh up --ghcr` vs `./pacs.sh up`), `gh attestation verify` workflows, and `docker-compose.standalone.yml` GitHub Release asset attachment across `README.md`, `README.kr.md`, `docs/05_usage_guide.md`, `docs/05_usage_guide.kr.md`, `docs/13_pacs_integration_testing.md`, `docs/13_pacs_integration_testing.kr.md`, `docs/09_configuration.md`, `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE.kr.md`, `docs/12_development.md`, `AGENTS.md`, `SECURITY.md`, and `RELEASE.md`, synchronized to `v0.9.0`. (#218)
+
 ## [0.8.1] - 2026-12-28
 
 ### Changed
@@ -203,7 +214,8 @@ a two-PACS topology plus a `storescp` C-MOVE receiver and a test-client SCU cont
 deterministic synthetic CT/MR/CR data, an opt-in AE-whitelist restricted profile, and a
 scripted DIMSE test suite with receiver-side C-MOVE verification.
 
-[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.8.1...develop
+[Unreleased]: https://github.com/kcenon/dcmtk-docker/compare/v0.9.0...develop
+[0.9.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/kcenon/dcmtk-docker/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/kcenon/dcmtk-docker/compare/v0.6.0...v0.7.0
