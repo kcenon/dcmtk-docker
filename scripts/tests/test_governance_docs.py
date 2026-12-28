@@ -137,6 +137,100 @@ class GovernanceDocsTests(unittest.TestCase):
                 f"{usage_rel} missing CI example pin ref: {tag}",
             )
 
+        expected_tag_expr = f":${{PACS_IMAGE_TAG:-{tag}}}"
+        for compose_rel in ("docker-compose.ghcr.yml", "docker-compose.standalone.yml"):
+            compose_text = (REPO_ROOT / compose_rel).read_text(encoding="utf-8")
+            self.assertEqual(
+                compose_text.count(expected_tag_expr),
+                5,
+                f"{compose_rel} must reference {expected_tag_expr} on all 5 services",
+            )
+            found_tags = set(re.findall(r"PACS_IMAGE_TAG:-(v[0-9]+\.[0-9]+\.[0-9]+)", compose_text))
+            self.assertEqual(
+                found_tags,
+                {tag},
+                f"{compose_rel} contains drifted PACS_IMAGE_TAG defaults: {found_tags}",
+            )
+
+        env_default = (REPO_ROOT / "env.default").read_text(encoding="utf-8")
+        self.assertRegex(
+            env_default,
+            rf"(?m)^PACS_IMAGE_TAG={re.escape(tag)}$",
+            f"env.default missing PACS_IMAGE_TAG={tag}",
+        )
+
+    def test_standalone_and_ghcr_compose_invariants(self) -> None:
+        expected_services = {
+            "pacs-server",
+            "pacs-server-2",
+            "storescp-receiver",
+            "mwl-server",
+            "test-client",
+        }
+
+        def parse_compose_services(path: Path) -> dict[str, list[str]]:
+            services: dict[str, list[str]] = {}
+            in_services = False
+            current: str | None = None
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if re.match(r"^services:\s*$", line):
+                    in_services = True
+                    continue
+                if in_services and line and not line[0].isspace() and not line.startswith("#"):
+                    in_services = False
+                    current = None
+                    continue
+                if not in_services:
+                    continue
+                svc_match = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+                if svc_match:
+                    current = svc_match.group(1)
+                    services[current] = []
+                elif current is not None:
+                    services[current].append(line)
+            return services
+
+        ghcr_services = parse_compose_services(REPO_ROOT / "docker-compose.ghcr.yml")
+        self.assertEqual(set(ghcr_services), expected_services)
+
+        standalone_path = REPO_ROOT / "docker-compose.standalone.yml"
+        standalone_text = standalone_path.read_text(encoding="utf-8")
+        standalone_services = parse_compose_services(standalone_path)
+        self.assertEqual(set(standalone_services), expected_services)
+
+        self.assertNotRegex(standalone_text, r"(?m)^\s*build:")
+        for forbidden_mount in ("./config", "./data", "./tests"):
+            self.assertNotIn(forbidden_mount, standalone_text)
+        self.assertNotRegex(standalone_text, r"(?m)^\s*-\s+\.{1,2}/")
+
+        for svc, svc_lines in standalone_services.items():
+            block = "\n".join(svc_lines)
+            self.assertRegex(block, r'(?m)^\s*user:\s*["\']?10001:10001["\']?\s*$', f"{svc}: missing 10001:10001 user")
+            self.assertIn("no-new-privileges:true", block, f"{svc}: missing no-new-privileges:true")
+            self.assertRegex(block, r"(?ms)cap_drop:\s*\n\s*-\s*ALL\b", f"{svc}: missing cap_drop ALL")
+            self.assertRegex(block, r"(?m)^\s*read_only:\s*true\s*$", f"{svc}: missing read_only: true")
+            tmp_match = re.search(r"(?m)^\s*-\s*/tmp:([^\s#]+)", block)
+            self.assertIsNotNone(tmp_match, f"{svc}: missing /tmp tmpfs mount")
+            assert tmp_match is not None
+            for opt in ("nosuid", "nodev", "noexec"):
+                self.assertIn(opt, tmp_match.group(1), f"{svc}: /tmp tmpfs missing {opt}")
+
+            port_lines = re.findall(r"(?ms)^    ports:\s*\n((?:      -\s*[^\n]+\n?)+)", block)
+            if svc == "test-client":
+                self.assertEqual(port_lines, [], "test-client must not publish host ports")
+                self.assertIn("testdata:/dicom/testdata", block)
+            else:
+                self.assertEqual(len(port_lines), 1, f"{svc}: expected ports block")
+                entries = re.findall(r'^\s*-\s*["\']?([^"\'\n]+)["\']?\s*$', port_lines[0], flags=re.MULTILINE)
+                self.assertTrue(entries, f"{svc}: empty ports block")
+                for entry in entries:
+                    self.assertTrue(
+                        entry.startswith("${PACS_BIND_ADDR:-127.0.0.1}:"),
+                        f"{svc}: port mapping must bind loopback by default, got {entry!r}",
+                    )
+
+        self.assertRegex(standalone_text, r"(?ms)^volumes:\n.*^  testdata:\s*$")
+
     def test_docs_registry_and_frontmatter(self) -> None:
         index_path = REPO_ROOT / "docs/README.md"
         index_text = index_path.read_text(encoding="utf-8")

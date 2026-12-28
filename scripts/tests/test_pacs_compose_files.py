@@ -62,13 +62,15 @@ class StackComposeFilesTests(unittest.TestCase):
         stack_dir.mkdir()
         self.base = stack_dir / "docker-compose.yml"
         tls = stack_dir / "docker-compose.tls.yml"
-        for path in (self.base, tls):
+        self.ghcr = stack_dir / "docker-compose.ghcr.yml"
+        for path in (self.base, tls, self.ghcr):
             path.write_text("services: {}\n")
         self.overlay = "{},{}".format(self.base, tls)
+        self.ghcr_overlay = "{},{}".format(self.base, self.ghcr)
         self.env_file = self.path / ".env"
         self.env_file.write_text("EXTRA_PEERS=\n")
         self.env = {k: v for k, v in os.environ.items()
-                    if k not in ("COMPOSE_FILE", "COMPOSE_PATH_SEPARATOR", "EXTRA_PEERS")}
+                    if k not in ("COMPOSE_FILE", "COMPOSE_PATH_SEPARATOR", "EXTRA_PEERS", "PACS_USE_GHCR")}
         self.env.update(PATH=str(self.path) + os.pathsep + os.environ["PATH"],
                         DOCKER_CALLS=str(self.path / "calls.jsonl"),
                         FAKE_STATE=str(state))
@@ -207,6 +209,114 @@ class StackComposeFilesTests(unittest.TestCase):
     def test_refuses_a_container_without_the_label(self):
         self.stack(("", True))
         self.assert_add_peer_refused()
+
+    def test_up_ghcr_pull_and_env_modes_without_existing_containers(self):
+        self.stack()
+        proc, calls = self.run_cli("up", "--ghcr")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        (up,) = self.compose(calls, "up")
+        self.assertEqual(up["args"], ["compose", "up", "-d", "--no-build"])
+        self.assertEqual((up["COMPOSE_FILE"], up["COMPOSE_PATH_SEPARATOR"]),
+                         ("docker-compose.yml,docker-compose.ghcr.yml", ","))
+
+        for pull_args in (("up", "--pull"), ("up", "--ghcr", "--pull")):
+            with self.subTest(args=pull_args):
+                (self.path / "calls.jsonl").unlink(missing_ok=True)
+                proc_pull, calls_pull = self.run_cli(*pull_args)
+                self.assertEqual(proc_pull.returncode, 0, proc_pull.stdout + proc_pull.stderr)
+                (up_pull,) = self.compose(calls_pull, "up")
+                self.assertEqual(up_pull["args"], ["compose", "up", "-d", "--no-build", "--pull", "always"])
+                self.assertEqual((up_pull["COMPOSE_FILE"], up_pull["COMPOSE_PATH_SEPARATOR"]),
+                                 ("docker-compose.yml,docker-compose.ghcr.yml", ","))
+
+        # PACS_USE_GHCR=true via env and via .env both select GHCR + --no-build.
+        (self.path / "calls.jsonl").unlink(missing_ok=True)
+        self.env["PACS_USE_GHCR"] = "true"
+        proc_env, calls_env = self.run_cli("up")
+        self.assertEqual(proc_env.returncode, 0, proc_env.stdout + proc_env.stderr)
+        (up_env,) = self.compose(calls_env, "up")
+        self.assertEqual(up_env["args"], ["compose", "up", "-d", "--no-build"])
+        self.assertEqual((up_env["COMPOSE_FILE"], up_env["COMPOSE_PATH_SEPARATOR"]),
+                         ("docker-compose.yml,docker-compose.ghcr.yml", ","))
+
+        # Explicit --build overrides PACS_USE_GHCR=true on a fresh stack.
+        (self.path / "calls.jsonl").unlink(missing_ok=True)
+        proc_build, calls_build = self.run_cli("up", "--build")
+        self.assertEqual(proc_build.returncode, 0, proc_build.stdout + proc_build.stderr)
+        (up_build,) = self.compose(calls_build, "up")
+        self.assertEqual(up_build["args"], ["compose", "up", "-d", "--build"])
+        self.assertEqual((up_build["COMPOSE_FILE"], up_build["COMPOSE_PATH_SEPARATOR"]), (None, None))
+        self.env.pop("PACS_USE_GHCR", None)
+
+        # PACS_USE_GHCR=true inside .env works identically when env var is unset.
+        (self.path / "calls.jsonl").unlink(missing_ok=True)
+        self.env_file.write_text("EXTRA_PEERS=\nPACS_USE_GHCR=true\n")
+        proc_dotenv, calls_dotenv = self.run_cli("up")
+        self.assertEqual(proc_dotenv.returncode, 0, proc_dotenv.stdout + proc_dotenv.stderr)
+        (up_dotenv,) = self.compose(calls_dotenv, "up")
+        self.assertEqual(up_dotenv["args"], ["compose", "up", "-d", "--no-build"])
+        self.assertEqual((up_dotenv["COMPOSE_FILE"], up_dotenv["COMPOSE_PATH_SEPARATOR"]),
+                         ("docker-compose.yml,docker-compose.ghcr.yml", ","))
+
+    def test_up_rejects_conflicting_unknown_invalid_and_mismatched_stack_flags(self):
+        self.stack()
+        for bad_args in (
+            ("up", "--ghcr", "--build"),
+            ("up", "--pull", "--build"),
+            ("up", "--unknown"),
+        ):
+            with self.subTest(bad_args=bad_args):
+                (self.path / "calls.jsonl").unlink(missing_ok=True)
+                proc, calls = self.run_cli(*bad_args)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertEqual(self.compose(calls, "up"), [])
+
+        (self.path / "calls.jsonl").unlink(missing_ok=True)
+        self.env["PACS_USE_GHCR"] = "invalid"
+        proc_bad_env, calls_bad_env = self.run_cli("up")
+        self.assertNotEqual(proc_bad_env.returncode, 0)
+        self.assertEqual(self.compose(calls_bad_env, "up"), [])
+        self.env.pop("PACS_USE_GHCR", None)
+
+        # Running non-GHCR stack refuses --ghcr; running GHCR stack refuses --build.
+        self.stack((self.overlay, True))
+        (self.path / "calls.jsonl").unlink(missing_ok=True)
+        proc_m1, calls_m1 = self.run_cli("up", "--ghcr")
+        self.assertNotEqual(proc_m1.returncode, 0)
+        self.assertEqual(self.compose(calls_m1, "up"), [])
+
+        self.stack((self.ghcr_overlay, True))
+        (self.path / "calls.jsonl").unlink(missing_ok=True)
+        proc_m2, calls_m2 = self.run_cli("up", "--build")
+        self.assertNotEqual(proc_m2.returncode, 0)
+        self.assertEqual(self.compose(calls_m2, "up"), [])
+
+    def test_ghcr_stack_preserves_no_build_across_up_reset_and_add_peer(self):
+        self.stack((self.ghcr_overlay, True), (self.ghcr_overlay, True))
+
+        proc_up, calls_up = self.run_cli("up")
+        self.assertEqual(proc_up.returncode, 0, proc_up.stdout + proc_up.stderr)
+        (up,) = self.compose(calls_up, "up")
+        self.assertEqual(up["args"], ["compose", "up", "-d", "--no-build"])
+        self.assertEqual((up["COMPOSE_FILE"], up["COMPOSE_PATH_SEPARATOR"]), (self.ghcr_overlay, ","))
+
+        (self.path / "calls.jsonl").unlink(missing_ok=True)
+        (self.path / "state" / "down").unlink(missing_ok=True)
+        proc_reset, calls_reset = self.run_cli("reset")
+        self.assertEqual(proc_reset.returncode, 0, proc_reset.stdout + proc_reset.stderr)
+        (down_r,) = self.compose(calls_reset, "down")
+        (up_r,) = self.compose(calls_reset, "up")
+        self.assertEqual(down_r["args"], ["compose", "down", "-v"])
+        self.assertEqual(up_r["args"], ["compose", "up", "-d", "--no-build"])
+        self.assertEqual((up_r["COMPOSE_FILE"], up_r["COMPOSE_PATH_SEPARATOR"]), (self.ghcr_overlay, ","))
+
+        (self.path / "calls.jsonl").unlink(missing_ok=True)
+        (self.path / "state" / "down").unlink(missing_ok=True)
+        proc_peer, calls_peer = self.run_cli(*ADD_PEER)
+        self.assertEqual(proc_peer.returncode, 0, proc_peer.stdout + proc_peer.stderr)
+        (up_p,) = self.compose(calls_peer, "up")
+        self.assertEqual(up_p["args"], ["compose", "up", "-d", "--no-build", "pacs-server", "pacs-server-2"])
+        self.assertEqual((up_p["COMPOSE_FILE"], up_p["COMPOSE_PATH_SEPARATOR"]), (self.ghcr_overlay, ","))
 
 
 if __name__ == "__main__":
