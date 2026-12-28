@@ -13,9 +13,8 @@ docs/
 .env
 docker-compose*.yml
 
-# Test data and scripts (bind-mounted at runtime, not baked into image)
+# Host-generated test data (not baked into image; /tests is baked in)
 data/
-tests/
 
 # Host/CI-only scripts and tests (COPY scripts/ would otherwise put them in the image)
 scripts/ci_runtime_changes.py
