@@ -227,6 +227,11 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      image: ${{ steps.manifest.outputs.image }}
+      index_digest: ${{ steps.manifest.outputs.digest }}
+      amd64_digest: ${{ steps.manifest.outputs.amd64_digest }}
+      arm64_digest: ${{ steps.manifest.outputs.arm64_digest }}
     permissions:
       contents: read
       packages: write
@@ -293,6 +298,8 @@ jobs:
           {
             echo "image=${IMAGE}"
             echo "digest=${INDEX_DIGEST}"
+            echo "amd64_digest=${AMD64_DIGEST}"
+            echo "arm64_digest=${ARM64_DIGEST}"
           } >> "$GITHUB_OUTPUT"
       - name: Attest multi-arch index build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -300,3 +307,147 @@ jobs:
           subject-name: ${{ steps.manifest.outputs.image }}
           subject-digest: ${{ steps.manifest.outputs.digest }}
           push-to-registry: true
+
+  verify-published-image:
+    name: Verify published GHCR image and attestations
+    needs: publish-manifest
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Verify anonymous GHCR OCI manifest pullability
+        shell: bash
+        env:
+          REPO_NAME: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          repo_lc="${REPO_NAME,,}"
+          anon_token=$(curl -fsSL "https://ghcr.io/token?scope=repository:${repo_lc}:pull" \
+            | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')
+          test -n "${anon_token}"
+          http_code=$(curl -fsSL -o /dev/null -w '%{http_code}' \
+            -H "Authorization: Bearer ${anon_token}" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+            "https://ghcr.io/v2/${repo_lc}/manifests/${REF_NAME}")
+          echo "Anonymous GHCR manifest HTTP status: ${http_code}"
+          test "${http_code}" = "200"
+      - name: Pull image and run standalone runtime smoke
+        shell: bash
+        env:
+          IMAGE: ${{ needs.publish-manifest.outputs.image }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          docker pull "${IMAGE}:${REF_NAME}"
+          docker rm -fv ghcr-single-smoke 2>/dev/null || true
+          docker run -d --name ghcr-single-smoke \
+            --read-only --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
+            -v /dicom/db \
+            -p 127.0.0.1:11112:11112 \
+            "${IMAGE}:${REF_NAME}"
+          status="starting"
+          attempts=0
+          while [ "${attempts}" -lt 45 ]; do
+            status=$(docker inspect -f '{{.State.Health.Status}}' ghcr-single-smoke)
+            if [ "${status}" = "healthy" ]; then
+              break
+            fi
+            attempts=$((attempts + 1))
+            sleep 2
+          done
+          if [ "${status}" != "healthy" ]; then
+            docker logs ghcr-single-smoke || true
+            exit 1
+          fi
+          docker run --rm --network host --entrypoint echoscu "${IMAGE}:${REF_NAME}" \
+            -aet TEST_SCU -aec DCMTK_PACS 127.0.0.1 11112
+          docker rm -fv ghcr-single-smoke
+          STANDALONE_DIR=$(mktemp -d)
+          echo "STANDALONE_DIR=${STANDALONE_DIR}" >> "$GITHUB_ENV"
+          cp docker-compose.standalone.yml "${STANDALONE_DIR}/docker-compose.standalone.yml"
+          cd "${STANDALONE_DIR}"
+          PACS_GHCR_IMAGE="${IMAGE}" PACS_IMAGE_TAG="${REF_NAME}" PACS_PULL_POLICY=never \
+            docker compose -p ghcr-standalone -f docker-compose.standalone.yml \
+            up -d --no-build --wait --wait-timeout 180
+          PACS_GHCR_IMAGE="${IMAGE}" PACS_IMAGE_TAG="${REF_NAME}" PACS_PULL_POLICY=never \
+            docker compose -p ghcr-standalone -f docker-compose.standalone.yml \
+            exec -T test-client /tests/test-echo.sh
+          PACS_GHCR_IMAGE="${IMAGE}" PACS_IMAGE_TAG="${REF_NAME}" PACS_PULL_POLICY=never \
+            docker compose -p ghcr-standalone -f docker-compose.standalone.yml \
+            exec -T test-client /tests/test-find.sh
+      - name: Verify SLSA provenance and SPDX SBOM attestations
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ needs.publish-manifest.outputs.image }}
+          REF_NAME: ${{ github.ref_name }}
+          AMD64_DIGEST: ${{ needs.publish-manifest.outputs.amd64_digest }}
+          ARM64_DIGEST: ${{ needs.publish-manifest.outputs.arm64_digest }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          verify_with_retry() {
+            local attempt=1
+            while [ "${attempt}" -le 3 ]; do
+              if "$@"; then
+                return 0
+              fi
+              echo "Attempt ${attempt}/3 failed; retrying in 5s..." >&2
+              attempt=$((attempt + 1))
+              sleep 5
+            done
+            return 1
+          }
+          verify_with_retry gh attestation verify "oci://${IMAGE}:${REF_NAME}" \
+            --owner "${REPO_OWNER}"
+          verify_with_retry gh attestation verify "oci://${IMAGE}@${AMD64_DIGEST}" \
+            --owner "${REPO_OWNER}" \
+            --predicate-type https://spdx.dev/Document
+          verify_with_retry gh attestation verify "oci://${IMAGE}@${ARM64_DIGEST}" \
+            --owner "${REPO_OWNER}" \
+            --predicate-type https://spdx.dev/Document
+      - name: Write published image digest summary
+        shell: bash
+        env:
+          IMAGE: ${{ needs.publish-manifest.outputs.image }}
+          REF_NAME: ${{ github.ref_name }}
+          INDEX_DIGEST: ${{ needs.publish-manifest.outputs.index_digest }}
+          AMD64_DIGEST: ${{ needs.publish-manifest.outputs.amd64_digest }}
+          ARM64_DIGEST: ${{ needs.publish-manifest.outputs.arm64_digest }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          {
+            printf '### Published OCI Image (\140%s:%s\140)\n\n' "${IMAGE}" "${REF_NAME}"
+            printf '| Artifact | Digest |\n'
+            printf '|----------|--------|\n'
+            printf '| Multi-arch Index | \140%s\140 |\n' "${INDEX_DIGEST}"
+            printf '| \140linux/amd64\140 | \140%s\140 |\n' "${AMD64_DIGEST}"
+            printf '| \140linux/arm64\140 | \140%s\140 |\n\n' "${ARM64_DIGEST}"
+            printf '\140\140\140bash\n'
+            printf 'docker pull %s:%s\n' "${IMAGE}" "${REF_NAME}"
+            printf 'gh attestation verify oci://%s:%s --owner %s\n' "${IMAGE}" "${REF_NAME}" "${REPO_OWNER}"
+            printf 'gh attestation verify oci://%s@%s --owner %s --predicate-type https://spdx.dev/Document\n' "${IMAGE}" "${AMD64_DIGEST}" "${REPO_OWNER}"
+            printf 'gh attestation verify oci://%s@%s --owner %s --predicate-type https://spdx.dev/Document\n' "${IMAGE}" "${ARM64_DIGEST}" "${REPO_OWNER}"
+            printf '\140\140\140\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Clean up GHCR smoke resources
+        if: always()
+        shell: bash
+        env:
+          IMAGE: ${{ needs.publish-manifest.outputs.image }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          docker rm -fv ghcr-single-smoke 2>/dev/null || true
+          if [ -n "${STANDALONE_DIR:-}" ] && [ -f "${STANDALONE_DIR}/docker-compose.standalone.yml" ]; then
+            PACS_GHCR_IMAGE="${IMAGE}" PACS_IMAGE_TAG="${REF_NAME}" PACS_PULL_POLICY=never \
+              docker compose -p ghcr-standalone -f "${STANDALONE_DIR}/docker-compose.standalone.yml" \
+              down -v --remove-orphans || true
+            rm -rf "${STANDALONE_DIR}"
+          fi

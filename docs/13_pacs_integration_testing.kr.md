@@ -558,14 +558,15 @@ docker compose up -d --wait
 ### 패턴 A — 사전 빌드된 GHCR 이미지를 활용한 GitHub Actions (최속 기동)
 
 다운스트림 CI 실행마다 C++17 패치 `dcmqrscp`를 소스에서 다시 빌드(~3~4분)하는
-대신, 릴리스 태그(`ref: v0.8.1`)로 저장소를 체크아웃하고 서명된 멀티아키텍처
-(`amd64`/`arm64`) GHCR 이미지 `ghcr.io/kcenon/dcmtk-docker:v0.8.1`로 오버라이드하면
+대신, 저장소에 포함된 공식 `docker-compose.ghcr.yml` 오버레이(`./pacs.sh up --ghcr`)
+또는 GitHub Release에 첨부된 `docker-compose.standalone.yml`을 사용해 서명된
+멀티아키텍처(`amd64`/`arm64`) GHCR 이미지 `ghcr.io/kcenon/dcmtk-docker:v0.9.0`으로
 수십 초 내에 PACS 피어를 기동할 수 있습니다.
 
 > **공급망 권장사항:** 외부 워크플로에서는 `actions/checkout`,
 > `actions/upload-artifact`를 전체 40자 커밋 SHA로 고정하고, `dcmtk-docker`는
-> 태그된 릴리스(`ref: v0.8.1`) 또는 불변 GHCR 다이제스트
-> (`ghcr.io/kcenon/dcmtk-docker:v0.8.1@sha256:...`)로 핀닝하세요.
+> 태그된 릴리스(`ref: v0.9.0`) 또는 불변 GHCR 다이제스트
+> (`ghcr.io/kcenon/dcmtk-docker:v0.9.0@sha256:...`)로 핀닝하세요.
 
 ```yaml
 name: External PACS Integration Tests
@@ -584,24 +585,13 @@ jobs:
         uses: actions/checkout@<40-char-commit-sha>
         with:
           repository: kcenon/dcmtk-docker
-          ref: v0.8.1
+          ref: v0.9.0
           path: dcmtk-docker
 
-      - name: Start prebuilt dcmtk-docker stack (skip C++ rebuild)
+      - name: Start prebuilt dcmtk-docker stack (official GHCR overlay)
         working-directory: dcmtk-docker
         run: |
-          cat > docker-compose.ghcr.yml <<'EOF'
-          services:
-            pacs-server:       { image: ghcr.io/kcenon/dcmtk-docker:v0.8.1 }
-            pacs-server-2:     { image: ghcr.io/kcenon/dcmtk-docker:v0.8.1 }
-            storescp-receiver: { image: ghcr.io/kcenon/dcmtk-docker:v0.8.1 }
-            mwl-server:        { image: ghcr.io/kcenon/dcmtk-docker:v0.8.1 }
-            test-client:       { image: ghcr.io/kcenon/dcmtk-docker:v0.8.1 }
-          EOF
-          cp env.default .env
-          HOST_UID="$(id -u)" HOST_GID="$(id -g)" \
-            docker compose -f docker-compose.yml -f docker-compose.ghcr.yml \
-            up -d --no-build --wait --wait-timeout 120
+          ./pacs.sh up --ghcr
           ./pacs.sh status
 
       - name: Run SUT PACS integration suite
@@ -638,8 +628,15 @@ jobs:
       - name: Tear down PACS stack
         if: always()
         working-directory: dcmtk-docker
-        run: |
-          docker compose -f docker-compose.yml -f docker-compose.ghcr.yml down -v --remove-orphans
+        run: ./pacs.sh clean
+```
+
+CI에서 `dcmtk-docker` 저장소 체크아웃 자체를 생략하려면 GitHub Release에 첨부된
+불변 `docker-compose.standalone.yml` 자산을 직접 내려받아 기동할 수 있습니다:
+
+```bash
+curl -fsSLO https://github.com/kcenon/dcmtk-docker/releases/download/v0.9.0/docker-compose.standalone.yml
+docker compose -f docker-compose.standalone.yml up -d --wait --wait-timeout 180
 ```
 
 ### 패턴 B — 언어별 테스트 러너 픽스처 수명 주기 체크리스트

@@ -895,6 +895,69 @@ jobs:
       - name: Tear down test client
         if: needs.changes.outputs.runtime == 'true' && always()
         run: docker compose down -v --remove-orphans
+      - name: Verify hardened single-container docker run HEALTHCHECK and C-ECHO
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          set -euo pipefail
+          unset COMPOSE_FILE
+          docker compose -f docker-compose.yml -f docker-compose.ghcr.yml config -q
+          docker compose -f docker-compose.standalone.yml config -q
+          docker run --rm -e ROLE=custom -e GENERATE_TEST_DATA=false dcmtk-docker:ci \
+            /tests/test-tls-runtime.sh
+          docker rm -fv dcmtk-single-smoke 2>/dev/null || true
+          docker run -d --name dcmtk-single-smoke \
+            --read-only --cap-drop ALL \
+            --security-opt no-new-privileges:true \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
+            -v /dicom/db \
+            -p 127.0.0.1:11112:11112 \
+            dcmtk-docker:ci
+          status="starting"
+          attempts=0
+          while [ "${attempts}" -lt 45 ]; do
+            status=$(docker inspect -f '{{.State.Health.Status}}' dcmtk-single-smoke)
+            if [ "${status}" = "healthy" ]; then
+              break
+            fi
+            attempts=$((attempts + 1))
+            sleep 2
+          done
+          if [ "${status}" != "healthy" ]; then
+            docker logs dcmtk-single-smoke || true
+            exit 1
+          fi
+          docker run --rm --network host --entrypoint echoscu dcmtk-docker:ci \
+            -aet TEST_SCU -aec DCMTK_PACS 127.0.0.1 11112
+          docker rm -fv dcmtk-single-smoke
+      - name: Verify zero-clone docker-compose.standalone.yml in isolated directory
+        if: needs.changes.outputs.runtime == 'true'
+        run: |
+          set -euo pipefail
+          unset COMPOSE_FILE
+          STANDALONE_DIR=$(mktemp -d)
+          echo "STANDALONE_DIR=${STANDALONE_DIR}" >> "$GITHUB_ENV"
+          cp docker-compose.standalone.yml "${STANDALONE_DIR}/docker-compose.standalone.yml"
+          cd "${STANDALONE_DIR}"
+          PACS_GHCR_IMAGE=dcmtk-docker PACS_IMAGE_TAG=ci PACS_PULL_POLICY=never \
+            docker compose -p dcmtk-standalone -f docker-compose.standalone.yml \
+            up -d --no-build --wait --wait-timeout 180
+          PACS_GHCR_IMAGE=dcmtk-docker PACS_IMAGE_TAG=ci PACS_PULL_POLICY=never \
+            docker compose -p dcmtk-standalone -f docker-compose.standalone.yml \
+            exec -T test-client /tests/test-echo.sh
+          PACS_GHCR_IMAGE=dcmtk-docker PACS_IMAGE_TAG=ci PACS_PULL_POLICY=never \
+            docker compose -p dcmtk-standalone -f docker-compose.standalone.yml \
+            exec -T test-client /tests/test-find.sh
+      - name: Clean up standalone smoke resources
+        if: needs.changes.outputs.runtime == 'true' && always()
+        run: |
+          unset COMPOSE_FILE
+          docker rm -fv dcmtk-single-smoke 2>/dev/null || true
+          if [ -n "${STANDALONE_DIR:-}" ] && [ -f "${STANDALONE_DIR}/docker-compose.standalone.yml" ]; then
+            PACS_GHCR_IMAGE=dcmtk-docker PACS_IMAGE_TAG=ci PACS_PULL_POLICY=never \
+              docker compose -p dcmtk-standalone -f "${STANDALONE_DIR}/docker-compose.standalone.yml" \
+              down -v --remove-orphans || true
+            rm -rf "${STANDALONE_DIR}"
+          fi
 
   test-compressed-syntax:
     name: compressed syntax (${{ matrix.syntax }})

@@ -474,6 +474,13 @@ elif a and a[0] == 'inspect':
             "echoscu", "-aet", "TEST_SCU", "-aec", "DCMTK_PAC2", "pacs-server-2", "11112",
         ])
 
+    def test_help_documents_ghcr_pull_and_build_flags(self):
+        proc = subprocess.run(["bash", str(self.path / "pacs.sh"), "help"],
+                              env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        for token in ("--ghcr", "--pull", "--build"):
+            self.assertIn(token, proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

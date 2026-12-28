@@ -47,14 +47,83 @@ Optional (for host-side DICOM operations):
 
 ## 2. Getting Started
 
-### First-Time Setup
+### Container Consumption Modes
+
+Signed multi-arch (`linux/amd64`, `linux/arm64`) images are published to
+`ghcr.io/kcenon/dcmtk-docker` with baked `/etc/dcmtk` templates, baked `/tests`
+compliance suites, and a role-aware `HEALTHCHECK` (`/usr/local/bin/healthcheck-container.sh`).
+
+#### Tier 1: Single-Container Hardened `docker run`
+
+Start a single hardened DICOM SCP without Docker Compose (mount `-v /dicom/db`
+alongside `--read-only` so the non-root `10001:10001` process can write seed
+studies and `index.dat`):
+
+```bash
+# Primary PACS (default ROLE=pacs-server)
+docker run -d --name dcmtk-pacs \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m -v /dicom/db \
+  -p 127.0.0.1:11112:11112 ghcr.io/kcenon/dcmtk-docker:v0.9.0
+
+# Standalone Store SCP receiver (ROLE=storescp)
+docker run -d --name dcmtk-storescp \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m -v /dicom/received \
+  -e ROLE=storescp -e AE_TITLE=STORE_SCP -e STORAGE_DIR=/dicom/received \
+  -p 127.0.0.1:11114:11112 ghcr.io/kcenon/dcmtk-docker:v0.9.0
+
+# Standalone Modality Worklist SCP (ROLE=worklist)
+docker run -d --name dcmtk-wlm \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m -v /dicom/worklist \
+  -e ROLE=worklist -e AE_TITLE=DCMTK_WLM \
+  -p 127.0.0.1:11115:11112 ghcr.io/kcenon/dcmtk-docker:v0.9.0
+```
+
+#### Tier 2: Standalone 5-Service Compose (No Repository Clone)
+
+Download the release-attached `docker-compose.standalone.yml` (uses baked
+`/etc/dcmtk` and `/tests` plus a named `testdata:/dicom/testdata` volume):
+
+```bash
+curl -fsSLO https://github.com/kcenon/dcmtk-docker/releases/download/v0.9.0/docker-compose.standalone.yml
+docker compose -f docker-compose.standalone.yml up -d --wait
+
+# Run baked-in suites against the pre-seeded archive directly
+docker compose -f docker-compose.standalone.yml exec -T test-client /tests/test-echo.sh
+docker compose -f docker-compose.standalone.yml exec -T test-client /tests/test-find.sh
+docker compose -f docker-compose.standalone.yml exec -T test-client /tests/test-get.sh
+```
+
+> **Note:** On a fresh stack, `pacs-server` pre-indexes 3 studies (13 instances).
+> Suites that query or retrieve (`test-echo.sh`, `test-find.sh`, `test-move.sh`,
+> `test-get.sh`, `test-worklist.sh`, `test-protocol-coverage.sh`) run directly;
+> `test-store.sh` and `test-all.sh` expect empty PACS storage (which `./pacs.sh test`
+> arranges automatically, or wipe `/dicom/db` with a 0-byte `.indexed` marker first).
+
+#### Supply-Chain Attestation Verification
+
+Verify SLSA build provenance and per-architecture SPDX SBOM attestations before
+deploying a pinned tag or digest:
+
+```bash
+gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker:v0.9.0 --owner kcenon
+gh attestation verify oci://ghcr.io/kcenon/dcmtk-docker@<arch-digest> \
+  --owner kcenon --predicate-type https://spdx.dev/Document
+```
+
+### Tier 3: Repository Checkout (`pacs.sh`)
 
 ```bash
 # Clone the project and enter its folder
 git clone https://github.com/kcenon/dcmtk-docker.git
 cd dcmtk-docker
 
-# Start all services (auto-creates .env from env.default if needed)
+# Fast startup using the prebuilt multi-arch GHCR image (no local C++ build)
+./pacs.sh up --ghcr
+
+# Or build locally from Dockerfile (required when modifying Dockerfile or patches/)
 ./pacs.sh up
 ```
 
@@ -125,7 +194,7 @@ The `pacs.sh` script wraps all common operations into short subcommands:
 
 | Command | Action |
 |---------|--------|
-| `./pacs.sh up` | Auto-setup `.env`, build & start all services, wait for health |
+| `./pacs.sh up [--ghcr \| --pull \| --build]` | Auto-setup `.env`, start all services (`--ghcr` uses `docker-compose.ghcr.yml` with `--no-build`, `--pull` forces pull, `--build` forces local build), wait for health |
 | `./pacs.sh down` | Stop all services |
 | `./pacs.sh status` | Show service health, ports, and AE titles |
 | `./pacs.sh test [suite]` | Run tests (`all`, `echo`, `store`, `find`, `move`, `get`, `pixeldata`, `transfer-syntax`, `load-smoke`, `concurrent-store`, `worklist`, `adhoc-peers`, `adhoc-cmove`, `protocol-coverage`, `tls`) |
@@ -895,7 +964,7 @@ container memory usage with `docker stats`.
 
 > **Supply-chain note:** Replace `@v4` tags on `actions/checkout` and
 > `actions/upload-artifact` with full 40-character commit SHAs in production CI
-> workflows (and pin `ref:` to a tagged `dcmtk-docker` release such as `v0.8.1`).
+> workflows (and pin `ref:` to a tagged `dcmtk-docker` release such as `v0.9.0`).
 
 ```yaml
 name: PACS Integration Tests
@@ -909,12 +978,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: kcenon/dcmtk-docker
-          ref: v0.8.1
+          ref: v0.9.0
           path: dcmtk-docker
 
-      - name: Start PACS environment
+      - name: Start PACS environment (prebuilt GHCR image)
         working-directory: dcmtk-docker
-        run: ./pacs.sh up
+        run: ./pacs.sh up --ghcr
 
       - name: Run DICOM tests
         working-directory: dcmtk-docker

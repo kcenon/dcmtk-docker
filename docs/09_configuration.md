@@ -24,6 +24,10 @@ cp env.default .env
 
 | Variable | Default | Description |
 |----------|---------|-------------|
+| `PACS_USE_GHCR` | `false` | When `true`, `./pacs.sh up` automatically applies `docker-compose.ghcr.yml` with `--no-build` (overridden by explicit `--build`) |
+| `PACS_GHCR_IMAGE` | `ghcr.io/kcenon/dcmtk-docker` | Container image repository used by `docker-compose.ghcr.yml` and `docker-compose.standalone.yml` |
+| `PACS_IMAGE_TAG` | `v0.9.0` | OCI image tag used by `docker-compose.ghcr.yml` and `docker-compose.standalone.yml` |
+| `PACS_PULL_POLICY` | `missing` | Docker Compose `pull_policy` (`missing`, `always`, `never`) for prebuilt image files |
 | `PACS1_AE_TITLE` | `DCMTK_PACS` | Primary PACS AE Title |
 | `PACS1_HOST_PORT` | `11112` | Primary PACS host port |
 | `PACS2_AE_TITLE` | `DCMTK_PAC2` | Secondary PACS AE Title |
@@ -98,7 +102,9 @@ when Debian removes a superseded exact revision (#103).
 
 The PACS patch is built from the authenticated Debian source package whose
 version exactly matches the installed `dcmtk` and `libdcmtk-dev` packages.
-The selected version is recorded in `/usr/share/doc/dcmtk/package-version.txt`.
+The selected package revision is recorded in
+`/usr/share/doc/dcmtk/package-version.txt`, and the `dcmtk-docker` release
+version is stamped in `/usr/share/doc/dcmtk/dcmtk-docker-version.txt`.
 CI verifies TLS and codec capabilities and reruns the runtime suites.
 Refresh the base digest deliberately and review these checks on each update.
 

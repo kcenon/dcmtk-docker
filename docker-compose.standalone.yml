@@ -1,0 +1,261 @@
+# Self-contained standalone Compose stack using the published multi-arch GHCR image.
+# Requires no repository clone or host relative bind mounts: config templates
+# (/etc/dcmtk) and compliance suites (/tests) are baked into the OCI image, and
+# synthetic test data uses a Docker named volume (testdata:/dicom/testdata).
+services:
+  # ── Primary PACS Server ────────────────────────────
+  pacs-server:
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.9.0}
+    pull_policy: ${PACS_PULL_POLICY:-missing}
+    user: "10001:10001"
+    mem_limit: ${DICOM_MEM_LIMIT:-512m}
+    cpus: ${DICOM_CPUS:-1.0}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,nosuid,nodev,noexec
+    environment:
+      - ROLE=pacs-server
+      - DICOM_TRANSFER_SYNTAX=${DICOM_TRANSFER_SYNTAX:-uncompressed}
+      - DICOM_MOVE_TRANSFER_SYNTAX=${DICOM_MOVE_TRANSFER_SYNTAX:-uncompressed}
+      - AE_TITLE=${PACS1_AE_TITLE:-DCMTK_PACS}
+      - DICOM_PORT=${DICOM_PORT:-11112}
+      - STORAGE_DIR=/dicom/db
+      - MAX_PDU_SIZE=${MAX_PDU_SIZE:-16384}
+      - MAX_ASSOCIATIONS=${MAX_ASSOCIATIONS:-16}
+      - MAX_STUDIES=${MAX_STUDIES:-200}
+      - MAX_BYTES_PER_STUDY=${MAX_BYTES_PER_STUDY:-1024mb}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - GENERATE_TEST_DATA=${GENERATE_TEST_DATA:-true}
+      - GENERATE_PIXEL_DATA=${GENERATE_PIXEL_DATA:-false}
+      - PIXEL_DATA_PROFILE=${PIXEL_DATA_PROFILE:-conservative}
+      - CT_PIXEL_ROWS=${CT_PIXEL_ROWS:-}
+      - CT_PIXEL_COLS=${CT_PIXEL_COLS:-}
+      - MR_PIXEL_ROWS=${MR_PIXEL_ROWS:-}
+      - MR_PIXEL_COLS=${MR_PIXEL_COLS:-}
+      - CR_PIXEL_ROWS=${CR_PIXEL_ROWS:-}
+      - CR_PIXEL_COLS=${CR_PIXEL_COLS:-}
+      - OID_ROOT=${OID_ROOT:-1.2.826.0.1.3680043.8.499}
+      - PACS2_AE_TITLE=${PACS2_AE_TITLE:-DCMTK_PAC2}
+      - STORESCP_AE_TITLE=${STORESCP_AE_TITLE:-STORE_SCP}
+      - TEST_SCU_AE_TITLE=${TEST_SCU_AE_TITLE:-TEST_SCU}
+      - CONFIG_TEMPLATE=/etc/dcmtk/dcmqrscp-primary.cfg.template
+      - EXTRA_PEERS=${EXTRA_PEERS:-}
+      - EXTRA_PEERS_ALLOW_INBOUND=${EXTRA_PEERS_ALLOW_INBOUND:-false}
+      - EXTRA_PEERS_STRICT=${EXTRA_PEERS_STRICT:-true}
+    ports:
+      - "${PACS_BIND_ADDR:-127.0.0.1}:${PACS1_HOST_PORT:-11112}:${DICOM_PORT:-11112}"
+    volumes:
+      - pacs-data:/dicom/db
+    networks:
+      - dicom-net
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck-pacs.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 180s
+    restart: unless-stopped
+
+  # ── Secondary PACS Server ──────────────────────────
+  pacs-server-2:
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.9.0}
+    pull_policy: ${PACS_PULL_POLICY:-missing}
+    user: "10001:10001"
+    mem_limit: ${DICOM_MEM_LIMIT:-512m}
+    cpus: ${DICOM_CPUS:-1.0}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,nosuid,nodev,noexec
+    environment:
+      - ROLE=pacs-server
+      - DICOM_TRANSFER_SYNTAX=${DICOM_TRANSFER_SYNTAX:-uncompressed}
+      - DICOM_MOVE_TRANSFER_SYNTAX=${DICOM_MOVE_TRANSFER_SYNTAX:-uncompressed}
+      - AE_TITLE=${PACS2_AE_TITLE:-DCMTK_PAC2}
+      - DICOM_PORT=${DICOM_PORT:-11112}
+      - STORAGE_DIR=/dicom/db
+      - MAX_PDU_SIZE=${MAX_PDU_SIZE:-16384}
+      - MAX_ASSOCIATIONS=${MAX_ASSOCIATIONS:-16}
+      - MAX_STUDIES=${MAX_STUDIES:-200}
+      - MAX_BYTES_PER_STUDY=${MAX_BYTES_PER_STUDY:-1024mb}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - GENERATE_TEST_DATA=false
+      - PACS1_AE_TITLE=${PACS1_AE_TITLE:-DCMTK_PACS}
+      - STORESCP_AE_TITLE=${STORESCP_AE_TITLE:-STORE_SCP}
+      - TEST_SCU_AE_TITLE=${TEST_SCU_AE_TITLE:-TEST_SCU}
+      - CONFIG_TEMPLATE=/etc/dcmtk/dcmqrscp-secondary.cfg.template
+      - EXTRA_PEERS=${EXTRA_PEERS:-}
+      - EXTRA_PEERS_ALLOW_INBOUND=${EXTRA_PEERS_ALLOW_INBOUND:-false}
+      - EXTRA_PEERS_STRICT=${EXTRA_PEERS_STRICT:-true}
+    ports:
+      - "${PACS_BIND_ADDR:-127.0.0.1}:${PACS2_HOST_PORT:-11113}:${DICOM_PORT:-11112}"
+    volumes:
+      - pacs2-data:/dicom/db
+    networks:
+      - dicom-net
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck-pacs.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    restart: unless-stopped
+
+  # ── Store SCP Receiver (C-MOVE destination) ────────
+  storescp-receiver:
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.9.0}
+    pull_policy: ${PACS_PULL_POLICY:-missing}
+    user: "10001:10001"
+    mem_limit: ${DICOM_MEM_LIMIT:-512m}
+    cpus: ${DICOM_CPUS:-1.0}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,nosuid,nodev,noexec
+    environment:
+      - ROLE=storescp
+      - DICOM_TRANSFER_SYNTAX=${DICOM_TRANSFER_SYNTAX:-uncompressed}
+      - DICOM_MOVE_TRANSFER_SYNTAX=${DICOM_MOVE_TRANSFER_SYNTAX:-uncompressed}
+      - AE_TITLE=${STORESCP_AE_TITLE:-STORE_SCP}
+      - DICOM_PORT=${DICOM_PORT:-11112}
+      - STORAGE_DIR=/dicom/received
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+    ports:
+      - "${PACS_BIND_ADDR:-127.0.0.1}:${STORESCP_HOST_PORT:-11114}:${DICOM_PORT:-11112}"
+    volumes:
+      - received-data:/dicom/received
+    networks:
+      - dicom-net
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck-container.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+
+  # ── Modality Worklist Server (wlmscpfs) ────────────
+  mwl-server:
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.9.0}
+    pull_policy: ${PACS_PULL_POLICY:-missing}
+    user: "10001:10001"
+    mem_limit: ${DICOM_MEM_LIMIT:-512m}
+    cpus: ${DICOM_CPUS:-1.0}
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,nosuid,nodev,noexec
+    environment:
+      - ROLE=worklist
+      - AE_TITLE=${WLM_AE_TITLE:-DCMTK_WLM}
+      - WLM_AE_TITLE=${WLM_AE_TITLE:-DCMTK_WLM}
+      - WLM_STATION_AE=${WLM_STATION_AE:-MODALITY01}
+      - DICOM_PORT=${DICOM_PORT:-11112}
+      - WLM_DATA_DIR=/dicom/worklist
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - OID_ROOT=${OID_ROOT:-1.2.826.0.1.3680043.8.499}
+    ports:
+      - "${PACS_BIND_ADDR:-127.0.0.1}:${WLM_HOST_PORT:-11115}:${DICOM_PORT:-11112}"
+    volumes:
+      - worklist-data:/dicom/worklist
+    networks:
+      - dicom-net
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck-container.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+
+  # ── Test Client ────────────────────────────────────
+  test-client:
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.9.0}
+    pull_policy: ${PACS_PULL_POLICY:-missing}
+    user: "10001:10001"
+    group_add:
+      - "10001"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,nosuid,nodev,noexec
+    mem_limit: ${DICOM_MEM_LIMIT:-512m}
+    cpus: ${DICOM_CPUS:-1.0}
+    environment:
+      - ROLE=test-client
+      - DICOM_TRANSFER_SYNTAX=${DICOM_TRANSFER_SYNTAX:-uncompressed}
+      - DICOM_MOVE_TRANSFER_SYNTAX=${DICOM_MOVE_TRANSFER_SYNTAX:-uncompressed}
+      - AE_TITLE=${TEST_SCU_AE_TITLE:-TEST_SCU}
+      - PACS_HOST=pacs-server
+      - DICOM_PORT=${DICOM_PORT:-11112}
+      - PACS_PORT=${DICOM_PORT:-11112}
+      - PACS2_PORT=${DICOM_PORT:-11112}
+      - STORESCP_PORT=${DICOM_PORT:-11112}
+      - WLM_PORT=${DICOM_PORT:-11112}
+      - PACS_AE_TITLE=${PACS1_AE_TITLE:-DCMTK_PACS}
+      - PACS2_HOST=pacs-server-2
+      - PACS2_AE_TITLE=${PACS2_AE_TITLE:-DCMTK_PAC2}
+      - STORESCP_HOST=storescp-receiver
+      - STORESCP_AE_TITLE=${STORESCP_AE_TITLE:-STORE_SCP}
+      - GENERATE_TEST_DATA=${GENERATE_TEST_DATA:-true}
+      - GENERATE_PIXEL_DATA=${GENERATE_PIXEL_DATA:-false}
+      - PIXEL_DATA_PROFILE=${PIXEL_DATA_PROFILE:-conservative}
+      - CT_PIXEL_ROWS=${CT_PIXEL_ROWS:-}
+      - CT_PIXEL_COLS=${CT_PIXEL_COLS:-}
+      - MR_PIXEL_ROWS=${MR_PIXEL_ROWS:-}
+      - MR_PIXEL_COLS=${MR_PIXEL_COLS:-}
+      - CR_PIXEL_ROWS=${CR_PIXEL_ROWS:-}
+      - CR_PIXEL_COLS=${CR_PIXEL_COLS:-}
+      - OID_ROOT=${OID_ROOT:-1.2.826.0.1.3680043.8.499}
+      - STORESCP_STORAGE_DIR=/dicom/received
+      - WLM_HOST=mwl-server
+      - WLM_AE_TITLE=${WLM_AE_TITLE:-DCMTK_WLM}
+      - WLM_STATION_AE=${WLM_STATION_AE:-MODALITY01}
+    volumes:
+      - testdata:/dicom/testdata
+      - received-data:/dicom/received
+      - pacs-data:/dicom/primary-db:ro
+      - pacs2-data:/dicom/secondary-db:ro
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/dcmtk-test-client.ready"]
+      interval: 1s
+      timeout: 2s
+      retries: 120
+    networks:
+      - dicom-net
+    depends_on:
+      pacs-server:
+        condition: service_healthy
+      pacs-server-2:
+        condition: service_healthy
+      storescp-receiver:
+        condition: service_healthy
+      mwl-server:
+        condition: service_healthy
+
+networks:
+  dicom-net:
+    driver: bridge
+
+volumes:
+  pacs-data:
+  pacs2-data:
+  received-data:
+  worklist-data:
+  testdata:
