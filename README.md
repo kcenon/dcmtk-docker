@@ -1,6 +1,6 @@
 # DCMTK PACS Test Environment
 
-**Status: active** | **Latest release:** [v0.8.1](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.8.1) ([changelog](CHANGELOG.md))
+**Status: active** | **Latest release:** [v0.9.0](https://github.com/kcenon/dcmtk-docker/releases/tag/v0.9.0) ([changelog](CHANGELOG.md))
 
 **Language:** **English** | [한국어](README.kr.md)
 
@@ -18,14 +18,32 @@ tools on one Docker network.
 
 ## Quick Start
 
-```bash
-# 1. Start all services (auto-configures .env if needed)
-./pacs.sh up
+Choose one of three container consumption paths (signed multi-arch `linux/amd64` and `linux/arm64` images are published to `ghcr.io/kcenon/dcmtk-docker`):
 
-# 2. Run the full test suite
+**1. Single-container PACS (`docker run`, hardened):**
+```bash
+docker run -d --name dcmtk-pacs \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m -v /dicom/db \
+  -p 127.0.0.1:11112:11112 ghcr.io/kcenon/dcmtk-docker:v0.9.0
+```
+
+**2. Standalone 5-service Compose file (no repository clone):**
+```bash
+curl -fsSLO https://github.com/kcenon/dcmtk-docker/releases/download/v0.9.0/docker-compose.standalone.yml
+docker compose -f docker-compose.standalone.yml up -d --wait
+docker compose -f docker-compose.standalone.yml exec -T test-client /tests/test-echo.sh
+```
+
+**3. Repository checkout (prebuilt GHCR image or local source build):**
+```bash
+# Start all services from GHCR without compiling locally (or `./pacs.sh up` to build from source)
+./pacs.sh up --ghcr
+
+# Run the full test suite
 ./pacs.sh test
 
-# 3. Check service status
+# Check service status
 ./pacs.sh status
 ```
 
@@ -107,7 +125,7 @@ A unified CLI script wraps all common operations:
 
 | Command | Action |
 |---------|--------|
-| `./pacs.sh up` | Auto-setup `.env`, build & start all services, wait for health |
+| `./pacs.sh up [--ghcr \| --pull \| --build]` | Auto-setup `.env`, start all services (`--ghcr` uses GHCR image, `--pull` refreshes tag, default builds locally), wait for health |
 | `./pacs.sh down` | Stop all services |
 | `./pacs.sh status` | Show service health, ports, and AE titles |
 | `./pacs.sh test [suite]` | Run tests (`all`, `echo`, `store`, `find`, `move`, `get`, `pixeldata`, `transfer-syntax`, `load-smoke`, `concurrent-store`, `worklist`, `adhoc-peers`, `adhoc-cmove`, `protocol-coverage`, `tls`) |

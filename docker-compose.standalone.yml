@@ -5,7 +5,7 @@
 services:
   # ── Primary PACS Server ────────────────────────────
   pacs-server:
-    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.8.1}
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.9.0}
     pull_policy: ${PACS_PULL_POLICY:-missing}
     user: "10001:10001"
     mem_limit: ${DICOM_MEM_LIMIT:-512m}
@@ -62,7 +62,7 @@ services:
 
   # ── Secondary PACS Server ──────────────────────────
   pacs-server-2:
-    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.8.1}
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.9.0}
     pull_policy: ${PACS_PULL_POLICY:-missing}
     user: "10001:10001"
     mem_limit: ${DICOM_MEM_LIMIT:-512m}
@@ -110,7 +110,7 @@ services:
 
   # ── Store SCP Receiver (C-MOVE destination) ────────
   storescp-receiver:
-    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.8.1}
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.9.0}
     pull_policy: ${PACS_PULL_POLICY:-missing}
     user: "10001:10001"
     mem_limit: ${DICOM_MEM_LIMIT:-512m}
@@ -146,7 +146,7 @@ services:
 
   # ── Modality Worklist Server (wlmscpfs) ────────────
   mwl-server:
-    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.8.1}
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.9.0}
     pull_policy: ${PACS_PULL_POLICY:-missing}
     user: "10001:10001"
     mem_limit: ${DICOM_MEM_LIMIT:-512m}
@@ -183,7 +183,7 @@ services:
 
   # ── Test Client ────────────────────────────────────
   test-client:
-    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.8.1}
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.9.0}
     pull_policy: ${PACS_PULL_POLICY:-missing}
     user: "10001:10001"
     group_add:

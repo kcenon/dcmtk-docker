@@ -19,6 +19,8 @@ dcmtk-docker/
 ├── pacs.sh                             # CLI wrapper (./pacs.sh help)
 ├── Dockerfile                          # Single image: debian:trixie-slim + DCMTK 3.6.9 (non-root)
 ├── docker-compose.yml                  # 5 services, 1 network, 4 volumes
+├── docker-compose.ghcr.yml             # Overlay: prebuilt multi-arch GHCR image
+├── docker-compose.standalone.yml       # Standalone 5-service Compose (no host bind mounts)
 ├── docker-compose.ci-image.yml         # CI overlay: reuse shared pre-built image
 ├── docker-compose.restricted.yml       # Overlay: AE-whitelist (restricted) mode
 ├── docker-compose.tls.yml              # Overlay: secure DICOM (TLS) mode
@@ -55,6 +57,7 @@ dcmtk-docker/
 │   ├── gen-certs.sh                    # Self-signed TLS test certificates
 │   ├── generate-test-data.sh           # Synthetic DICOM generation
 │   ├── generate-worklist.sh            # Modality Worklist (.wl) generation
+│   ├── healthcheck-container.sh        # Role-aware Dockerfile HEALTHCHECK dispatcher
 │   ├── healthcheck-pacs.sh             # Runtime-aware PACS healthcheck (cleartext/restricted/mTLS)
 │   ├── inject-extra-peers.sh           # Ad-hoc C-MOVE HostTable injection
 │   ├── pacs-storage-recovery.sh        # Startup sweep, collision-safe quarantine, and index.dat recovery
@@ -68,6 +71,7 @@ dcmtk-docker/
 │       ├── test_ci_runtime_changes.py  # Tests for CI runtime path classification
 │       ├── test_entrypoint_recovery.py # Unit tests for storage sweep, quarantine, and index rebuild
 │       ├── test_governance_docs.py     # Unit tests for VERSION SSOT, docs registry, workflows, attribution
+│       ├── test_healthcheck_container.py # Unit tests for healthcheck-container.sh
 │       ├── test_healthcheck_pacs.py    # Unit tests for healthcheck-pacs.sh
 │       ├── test_pacs_cli.py            # Tests for pacs.sh CLI forwarding
 │       ├── test_pacs_compose_files.py  # Tests for Compose overlay preservation
@@ -102,8 +106,8 @@ dcmtk-docker/
 │   └── test-all.sh                     # Full test suite runner
 └── docs/
     ├── README.md                       # SSOT documentation registry (DCM-*)
-    ├── ARCHITECTURE.md                 # Active v0.8.1 architecture (English)
-    ├── ARCHITECTURE.kr.md              # Active v0.8.1 architecture (Korean)
+    ├── ARCHITECTURE.md                 # Active v0.9.0 architecture (English)
+    ├── ARCHITECTURE.kr.md              # Active v0.9.0 architecture (Korean)
     ├── ECOSYSTEM.md                    # 14-repository kcenon ecosystem integration
     ├── 05_usage_guide.md
     ├── 05_usage_guide.kr.md            # Korean usage manual
