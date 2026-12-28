@@ -60,20 +60,22 @@ RUN groupadd -g 10001 pacs \
     && useradd -u 10001 -g pacs -d /dicom -s /usr/sbin/nologin pacs \
     && mkdir -p /dicom/db /dicom/testdata /dicom/received /dicom/worklist /dicom/certs /dicom/client-certs /etc/dcmtk
 
-# Copy configuration templates and scripts
-COPY config/ /etc/dcmtk/
+# Copy configuration templates, compliance test suites, version stamp, and scripts
+COPY --chown=root:root config/ /etc/dcmtk/
+COPY --chown=root:root tests/ /tests/
+COPY --chown=root:root VERSION /usr/share/doc/dcmtk/dcmtk-docker-version.txt
 COPY scripts/ /usr/local/bin/
 
 # Replace the unpatched Debian binary with a symlink to the patched /usr/local/bin/dcmqrscp
 # so absolute-path callers cannot invoke the unpatched binary. Keep /etc/dcmtk
-# owned by root:root (read-only templates) and grant ownership of writable
-# /dicom paths only to the non-root pacs user; named volumes (pacs-data,
-# received-data) inherit /dicom ownership on first mount.
+# and /tests owned by root:root (read-only templates and suites) and grant
+# ownership of writable /dicom paths only to the non-root pacs user; named
+# volumes (pacs-data, received-data) inherit /dicom ownership on first mount.
 RUN ln -sf /usr/local/bin/dcmqrscp /usr/bin/dcmqrscp \
     && chmod +x /usr/local/bin/*.sh \
-    && chmod 0755 /etc/dcmtk \
-    && chmod 0644 /etc/dcmtk/* \
-    && chown -R root:root /etc/dcmtk \
+    && chmod 0755 /etc/dcmtk /tests /tests/*.sh \
+    && chmod 0644 /etc/dcmtk/* /usr/share/doc/dcmtk/dcmtk-docker-version.txt \
+    && chown -R root:root /etc/dcmtk /tests /usr/share/doc/dcmtk/dcmtk-docker-version.txt \
     && chown -R pacs:pacs /dicom \
     && chmod 2775 /dicom/received
 
@@ -96,5 +98,8 @@ ENV ROLE=pacs-server \
 
 # Drop to the non-root user (numeric UID:GID for runtime portability)
 USER 10001:10001
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=6 \
+    CMD ["/usr/local/bin/healthcheck-container.sh"]
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
