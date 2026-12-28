@@ -3,7 +3,7 @@
 ## Overview
 
 Standalone Dockerized DCMTK PACS integration test environment for the 14-repository
-kcenon ecosystem (`Infra` tier, version `0.8.0`, MIT license). Built on
+kcenon ecosystem (`Infra` tier, version `0.8.1`, MIT license). Built on
 `debian:trixie-slim` with DCMTK `3.6.9-*` and a C++17 atomic filename reservation
 patch on `dcmqrscp`, providing a five-service DICOM network for deterministic
 DIMSE integration testing (C-ECHO, C-STORE, C-FIND, C-MOVE, C-GET, and Modality Worklist).
@@ -65,7 +65,7 @@ CI workflows: [Test Isolation](.github/workflows/test-isolation.yml) (`amd64` + 
 - **PixelData profile SSOT**: [`scripts/pixel-data-profile.sh`](scripts/pixel-data-profile.sh) defines `conservative` (CT 128x128, MR 128x128, CR 224x224) and `realistic` (CT 512x512, MR 256x256, CR 1024x1024) dimensions.
 - **Indexing guard & storage recovery**: `pacs-server` and `pacs-server-2` invoke [`scripts/pacs-storage-recovery.sh`](scripts/pacs-storage-recovery.sh) on startup to run a recursive pure-`perl-base` Part 10 sweep (scanning depth-1 objects and `seed/*/*.dcm`) removing 0-byte crash orphans and moving corrupt `.dcm` blobs to collision-safe `.corrupt/*.corrupt`, verify `dcmqridx -p` (`RECORDS IN THIS INDEXFILE:` + sorted `Filename:` parity) and auto-rebuild corrupt or drifted `index.dat` files (`reconcile_pacs_index`, indexing `seed/` before depth-1 stored files), seed `${STORAGE_DIR}/${AE_TITLE}/seed` inside `pacs-data`, and atomically write a settings hash (`sig=<sha256>`) to `${STORAGE_DIR}/${AE_TITLE}/.indexed` ([`docs/06_dcmqridx_behavior.md`](docs/06_dcmqridx_behavior.md)); settings changes re-index cleanly while preserving healthy external studies, and 0-byte `.indexed` markers from `pacs.sh test store|all` or CI `wipe-pacs-storage` keep storage empty.
 - **Overlay preservation**: `resolve_stack_compose_files` in `pacs.sh` reads `com.docker.compose.project.config_files` labels in `strict` mode (`up`, `reset`, `add-peer`) and `soft` mode (`down`, `clean`) so active TLS/restricted overlays stay intact without deadlocking teardown.
-- **Version & README governance**: `VERSION` (`0.8.0`) is the version SSOT; `scripts/readme_lint.py` enforces `<= 300` lines, matching `v0.8.0` release link, valid workflow badges, and claim density `<= 1.0/100` on `README.md` and `README.kr.md`, while `scripts/tests/test_governance_docs.py` verifies version parity, `docs/README.md` YAML frontmatter completeness, workflow SARIF/attestation invariants, and attribution hygiene.
+- **Version & README governance**: `VERSION` (`0.8.1`) is the version SSOT; `scripts/readme_lint.py` enforces `<= 300` lines, matching `v0.8.1` release link, valid workflow badges, and claim density `<= 1.0/100` on `README.md` and `README.kr.md`, while `scripts/tests/test_governance_docs.py` verifies version parity, `docs/README.md` YAML frontmatter completeness, workflow SARIF/attestation invariants, and attribution hygiene.
 - **Docs governance**: Active docs under `docs/` carry YAML frontmatter (`DCM-*`) indexed in [`docs/README.md`](docs/README.md); declarative light/dark SVGs live in `docs/assets/diagrams/` and are embedded via `<picture>`; historical 0.1.0 docs live in `docs/archive/`.
 
 ## Ecosystem Position

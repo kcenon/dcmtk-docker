@@ -98,9 +98,9 @@
     <text x="38" y="264" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1e40af">Shared Entrypoint Initialization (scripts/entrypoint.sh)</text>
     <rect x="984.4" y="250.5" width="89.6" height="18" rx="9" fill="#ffffff" stroke="#3b82f6" stroke-width="1"/>
     <text x="1029.2" y="263" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="10" font-weight="600" fill="#1e40af" text-anchor="middle">ROLE Dispatch</text>
-    <text x="38" y="289.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">1. Parse ROLE, AE_TITLE, DICOM_PORT, LOG_LEVEL, and transfer syntax presets (+xs/+xt/+xr, -xs/-xt/-xr)</text>
+    <text x="38" y="289.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">1. Parse ROLE, AE_TITLE, DICOM_PORT, LOG_LEVEL, and transfer syntax presets (+xs/+xt/+xr/+xd, -xs/-xt/-xr/-xd)</text>
     <text x="38" y="306" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">2. Render dcmqrscp template via envsubst and inject EXTRA_PEERS into HostTable when applicable</text>
-    <text x="38" y="322.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">3. Index synthetic fixtures once via dcmqridx (.indexed marker) or generate MWL (.wl + lockfile)</text>
+    <text x="38" y="322.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif" font-size="11" fill="#1e293b">3. Sweep/reconcile PACS storage (pacs-storage-recovery.sh), seed via dcmqridx (.indexed), or generate MWL (.wl + lockfile)</text>
   </g>
   <path d="M 554 343 L 554 359" fill="none" stroke="#0d9488" stroke-width="1.6" marker-end="url(#arrow-teal)"/>
   <g class="dg-edge-label">

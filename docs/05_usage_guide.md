@@ -13,6 +13,8 @@ category: "GUID"
 > Detailed usage guide for the DCMTK PACS Docker test environment.
 > For a quick overview, see the project [README.md](../README.md).
 
+> **Language:** **English** | [한국어](05_usage_guide.kr.md)
+
 ---
 
 ## Table of Contents
@@ -90,14 +92,14 @@ The `up` command automatically:
 
 ### What Happens on Startup
 
-1. Docker builds a single image from `Dockerfile` (debian:trixie-slim + DCMTK 3.6.9)
+1. Docker builds a single image from `Dockerfile` (debian:trixie-slim + DCMTK 3.6.9 + patched `dcmqrscp`)
 2. Five containers start using the service roles:
-   - `pacs-server`: processes `dcmqrscp-primary.cfg.template` → starts `dcmqrscp`
-   - `pacs-server-2`: processes `dcmqrscp-secondary.cfg.template` → starts `dcmqrscp`
+   - `pacs-server`: runs `pacs-storage-recovery.sh` (recursive Part 10 sweep and `index.dat` reconciliation), renders `dcmqrscp-primary.cfg.template`, seeds `/dicom/db/${AE_TITLE}/seed` (atomic `.indexed` `sig=<sha256>`) → starts `dcmqrscp`
+   - `pacs-server-2`: runs `pacs-storage-recovery.sh`, renders `dcmqrscp-secondary.cfg.template` → starts `dcmqrscp`
    - `storescp-receiver`: starts `storescp` with output directory
-   - `mwl-server`: generates worklist items → starts `wlmscpfs`
+   - `mwl-server`: generates worklist items (`.wl`, `lockfile`, atomic `.worklist.sig`) → starts `wlmscpfs`
    - `test-client`: generates test data → reports ready → runs `sleep infinity`
-3. Network service health checks run C-ECHO to verify DICOM readiness
+3. PACS health checks run `/usr/local/bin/healthcheck-pacs.sh`, adapting automatically across permissive C-ECHO (`echoscu`), restricted cleartext (`nc -z`), and mTLS (`openssl s_client -verify_return_error` with SAN verification), while `storescp-receiver` and `mwl-server` probe via C-ECHO
 4. `test-client` waits for both PACS servers, the receiver, and the worklist server
    to be healthy before starting. Its own health check succeeds only after test
    data generation finishes, so `docker compose up --wait` waits for complete
@@ -263,9 +265,11 @@ Sends DICOM files to a PACS for storage.
 storescu -v -aet TEST_SCU -aec DCMTK_PACS \
     pacs-server 11112 /dicom/testdata/ct/ct_pat001_1.dcm
 
-# Store an entire directory recursively
+# Store all generated modality directories recursively
+# (Target ct/mr/cr directly so non-DICOM files under dicom-templates/ are skipped)
 storescu -v -aet TEST_SCU -aec DCMTK_PACS \
-    +sd +r pacs-server 11112 /dicom/testdata/
+    +sd +r pacs-server 11112 \
+    /dicom/testdata/ct /dicom/testdata/mr /dicom/testdata/cr
 
 # Store to secondary PACS
 storescu -v -aet TEST_SCU -aec DCMTK_PAC2 \
@@ -366,7 +370,67 @@ movescu -v -S -aet TEST_SCU -aec DCMTK_PACS -aem DCMTK_PAC2 \
 - `-aec DCMTK_PACS`: Who to ask (called AE — the PACS)
 - `-aem STORE_SCP`: Where to send the images (move destination AE)
 
-### 4.5 File Inspection
+To register an ad-hoc external C-MOVE destination at runtime without editing
+templates, run `./pacs.sh add-peer <name> <ae> <host> <port>` on the host
+(updates `EXTRA_PEERS` in `.env` and restarts both PACS servers).
+
+### 4.5 C-GET (Direct Retrieve)
+
+Unlike C-MOVE, C-GET returns matched instances directly over the requesting
+DICOM association — no HostTable destination entry or separate `storescp`
+listener is required, and `getscu` supports mTLS (`+tls`) under the TLS overlay.
+
+```bash
+# Retrieve the CT study directly via Study Root (-S) C-GET
+mkdir -p /tmp/cget-out
+getscu -v -S -aet TEST_SCU -aec DCMTK_PACS \
+    -od /tmp/cget-out pacs-server 11112 \
+    -k QueryRetrieveLevel=STUDY \
+    -k StudyInstanceUID="1.2.826.0.1.3680043.8.499.1.1"
+
+ls -la /tmp/cget-out
+
+# Retrieve a patient via Patient Root (-P) C-GET
+mkdir -p /tmp/cget-patient
+getscu -v -P -aet TEST_SCU -aec DCMTK_PACS \
+    -od /tmp/cget-patient pacs-server 11112 \
+    -k QueryRetrieveLevel=PATIENT \
+    -k PatientID="PAT001"
+```
+
+### 4.6 Modality Worklist (MWL Query)
+
+`mwl-server` (`wlmscpfs`, AE: `DCMTK_WLM`, internal port `11112`, host port
+`11115`) serves Modality Worklist items sharing patient identities with the
+synthetic Q/R fixtures.
+
+```bash
+# Universal Modality Worklist query (-W)
+findscu -v -W -aet TEST_SCU -aec DCMTK_WLM mwl-server 11112 \
+    -k "0010,0010" \
+    -k "0010,0020" \
+    -k "0008,0050" \
+    -k "0040,0100[0].0008,0060" \
+    -k "0040,0100[0].0040,0001" \
+    -k "0040,0100[0].0040,0002"
+
+# Filter by Modality (CT)
+findscu -v -W -aet TEST_SCU -aec DCMTK_WLM mwl-server 11112 \
+    -k "0010,0010" \
+    -k "0040,0100[0].0008,0060=CT"
+
+# Filter by ScheduledProcedureStepStartDate closed range (CT + MR)
+findscu -v -W -aet TEST_SCU -aec DCMTK_WLM mwl-server 11112 \
+    -k "0010,0010" \
+    -k "0040,0100[0].0040,0002=20240101-20240228"
+
+# Filter by PatientName wildcard
+findscu -v -W -aet TEST_SCU -aec DCMTK_WLM mwl-server 11112 \
+    -k "0010,0010=DOE*" \
+    -k "0040,0100[0].0008,0060"
+```
+
+### 4.7 File Inspection
 
 ```bash
 # Dump all DICOM attributes
@@ -496,6 +560,25 @@ AETitle  StorageDirectory  AccessMode  (MaxStudies, MaxBytesPerStudy)  Peers
 - `AccessMode`: `R` (read), `W` (write), `RW` (both)
 - `Peers`: `ANY` (accept all) or a host group name from HostTable
 
+### Lossless Transfer Syntax Presets
+
+Uncompressed syntaxes are negotiated by default. To opt into one lossless
+compressed syntax on incoming associations (`DICOM_TRANSFER_SYNTAX`) and
+matching outgoing C-MOVE proposals (`DICOM_MOVE_TRANSFER_SYNTAX`), pick one of
+the presets below and recreate the stack with `GENERATE_PIXEL_DATA=true`:
+
+| Preset | Transfer Syntax UID | Incoming / Outgoing Flags |
+|--------|---------------------|---------------------------|
+| `uncompressed` (default) | Implicit/Explicit VR LE, Explicit VR BE | *(none)* |
+| `jpeg-lossless` | `1.2.840.10008.1.2.4.70` | `+xs` / `-xs` |
+| `jpeg-ls-lossless` | `1.2.840.10008.1.2.4.80` | `+xt` / `-xt` |
+| `rle-lossless` | `1.2.840.10008.1.2.5` | `+xr` / `-xr` |
+| `deflated` | `1.2.840.10008.1.2.1.99` | `+xd` / `-xd` |
+
+See [Lossless transfer syntax presets](09_configuration.md#lossless-transfer-syntax-presets)
+and [Transfer syntax compatibility](08_test_suite.md#transfer-syntax-compatibility)
+for transcoding limits and verification steps.
+
 ### Volumes
 
 | Volume | Mount Point | Purpose |
@@ -545,7 +628,8 @@ storescu --repeat 100 -aet TEST_SCU -aec DCMTK_PACS \
 for i in $(seq 1 5); do
     docker compose exec -d test-client \
         storescu -aet "SCU_$i" -aec DCMTK_PACS \
-        +sd +r pacs-server 11112 /dicom/testdata/ &
+        +sd +r pacs-server 11112 \
+        /dicom/testdata/ct /dicom/testdata/mr /dicom/testdata/cr &
 done
 wait
 ```
@@ -770,7 +854,8 @@ For enterprise-grade PACS testing with [dcm4chee](https://github.com/dcm4che/dcm
 # Store from this environment to dcm4chee
 docker compose exec test-client \
     storescu -v -aet TEST_SCU -aec DCM4CHEE \
-    <dcm4chee-host> <dcm4chee-port> /dicom/testdata/
+    +sd +r <dcm4chee-host> <dcm4chee-port> \
+    /dicom/testdata/ct /dicom/testdata/mr /dicom/testdata/cr
 ```
 
 ### Performance Tuning
@@ -810,7 +895,7 @@ container memory usage with `docker stats`.
 
 > **Supply-chain note:** Replace `@v4` tags on `actions/checkout` and
 > `actions/upload-artifact` with full 40-character commit SHAs in production CI
-> workflows (and pin `ref:` to a tagged `dcmtk-docker` release such as `v0.8.0`).
+> workflows (and pin `ref:` to a tagged `dcmtk-docker` release such as `v0.8.1`).
 
 ```yaml
 name: PACS Integration Tests
@@ -824,6 +909,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: kcenon/dcmtk-docker
+          ref: v0.8.1
           path: dcmtk-docker
 
       - name: Start PACS environment
@@ -936,10 +1022,11 @@ docker compose exec pacs-server ls -la /dicom/db/DCMTK_PACS/
 # Check if index.dat exists (dcmqrscp database)
 docker compose exec pacs-server ls -la /dicom/db/DCMTK_PACS/index.dat
 
-# Store test data manually
+# Store test data manually (target modality directories to skip dicom-templates/*.dump)
 docker compose exec test-client \
     storescu -v -aet TEST_SCU -aec DCMTK_PACS \
-    +sd +r pacs-server 11112 /dicom/testdata/
+    +sd +r pacs-server 11112 \
+    /dicom/testdata/ct /dicom/testdata/mr /dicom/testdata/cr
 ```
 
 #### C-MOVE fails / destination unreachable
@@ -1032,7 +1119,8 @@ findscu -v -S -aet TEST_SCU -aec DCMTK_PACS pacs-server 11112 \
 ```bash
 # 1. Store images to PACS
 storescu -aet TEST_SCU -aec DCMTK_PACS \
-    +sd +r pacs-server 11112 /dicom/testdata/
+    +sd +r pacs-server 11112 \
+    /dicom/testdata/ct /dicom/testdata/mr /dicom/testdata/cr
 
 # 2. Find the stored study
 findscu -v -S -aet TEST_SCU -aec DCMTK_PACS pacs-server 11112 \
@@ -1051,6 +1139,8 @@ docker compose exec storescp-receiver ls -la /dicom/received/
 ```
 
 ### Scenario 4: Test External Application Integration
+
+For full external SUT topologies (host vs. `dicom-net`, Linux `host-gateway` C-MOVE callbacks, mTLS client certificate export, restricted-mode PTR setup, and CI pipelines), see [13_pacs_integration_testing.md](13_pacs_integration_testing.md) ([한국어](13_pacs_integration_testing.kr.md)).
 
 ```bash
 # From the host machine (requires DCMTK installed locally)

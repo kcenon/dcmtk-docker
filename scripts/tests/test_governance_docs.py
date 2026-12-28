@@ -124,6 +124,19 @@ class GovernanceDocsTests(unittest.TestCase):
             svg_text = (REPO_ROOT / svg_rel).read_text(encoding="utf-8")
             self.assertIn(expected, svg_text, f"{svg_rel} missing {expected}")
 
+        for usage_rel in (
+            "docs/05_usage_guide.md",
+            "docs/05_usage_guide.kr.md",
+            "docs/13_pacs_integration_testing.md",
+            "docs/13_pacs_integration_testing.kr.md",
+        ):
+            usage_text = (REPO_ROOT / usage_rel).read_text(encoding="utf-8")
+            self.assertIn(
+                f"ref: {tag}",
+                usage_text,
+                f"{usage_rel} missing CI example pin ref: {tag}",
+            )
+
     def test_docs_registry_and_frontmatter(self) -> None:
         index_path = REPO_ROOT / "docs/README.md"
         index_text = index_path.read_text(encoding="utf-8")
@@ -164,7 +177,7 @@ class GovernanceDocsTests(unittest.TestCase):
             section_match.group(1),
             flags=re.MULTILINE,
         )
-        self.assertEqual(len(rows), 12, f"Expected 12 registered docs, found {len(rows)}")
+        self.assertEqual(len(rows), 15, f"Expected 15 registered docs, found {len(rows)}")
         self.assertIn(f"Total documents: **{len(rows)}**", index_text)
 
         for expected_id, rel_doc in rows:
@@ -190,7 +203,47 @@ class GovernanceDocsTests(unittest.TestCase):
                 text,
                 f"{wf.name}: uses deprecated actions/attest-sbom; migrate to actions/attest",
             )
+            self.assertRegex(
+                text,
+                r"(?m)^\s*workflow_dispatch:\s*$",
+                f"{wf.name}: missing workflow_dispatch trigger",
+            )
             lines = text.splitlines()
+            in_jobs = False
+            current_job: str | None = None
+            job_blocks: dict[str, list[str]] = {}
+            for line in lines:
+                if re.match(r"^jobs:\s*$", line):
+                    in_jobs = True
+                    continue
+                if in_jobs and line and not line[0].isspace() and not line.startswith("#"):
+                    in_jobs = False
+                    current_job = None
+                    continue
+                if not in_jobs:
+                    continue
+                job_match = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+                if job_match:
+                    current_job = job_match.group(1)
+                    job_blocks[current_job] = []
+                elif current_job is not None:
+                    job_blocks[current_job].append(line)
+            self.assertTrue(job_blocks, f"{wf.name}: no jobs found under jobs:")
+            for job_id, job_lines in job_blocks.items():
+                timeout_match = re.search(
+                    r"(?m)^    timeout-minutes:\s*(\d+)\s*$",
+                    "\n".join(job_lines),
+                )
+                self.assertIsNotNone(
+                    timeout_match,
+                    f"{wf.name} job {job_id}: missing explicit timeout-minutes",
+                )
+                assert timeout_match is not None
+                timeout_val = int(timeout_match.group(1))
+                self.assertTrue(
+                    1 <= timeout_val <= 60,
+                    f"{wf.name} job {job_id}: timeout-minutes {timeout_val} out of range 1..60",
+                )
             for idx, line in enumerate(lines):
                 if "aquasecurity/trivy-action@" in line:
                     block = [line]
@@ -246,6 +299,125 @@ class GovernanceDocsTests(unittest.TestCase):
                 violations.append(rel)
 
         self.assertEqual(violations, [], f"Forbidden attribution detected in: {violations}")
+
+    def test_svg_presets_bilingual_usage_and_storescu_hygiene(self) -> None:
+        for svg_rel in (
+            "docs/assets/diagrams/multi-role-image-pattern.svg",
+            "docs/assets/diagrams/multi-role-image-pattern-dark.svg",
+        ):
+            svg_text = (REPO_ROOT / svg_rel).read_text(encoding="utf-8")
+            self.assertIn(
+                "(+xs/+xt/+xr/+xd, -xs/-xt/-xr/-xd)",
+                svg_text,
+                f"{svg_rel} missing deflated (+xd/-xd) transfer syntax presets",
+            )
+
+        en_usage = (REPO_ROOT / "docs/05_usage_guide.md").read_text(encoding="utf-8")
+        kr_usage = (REPO_ROOT / "docs/05_usage_guide.kr.md").read_text(encoding="utf-8")
+        self.assertIn("05_usage_guide.kr.md", en_usage)
+        self.assertIn("05_usage_guide.md", kr_usage)
+
+        en_integ = (REPO_ROOT / "docs/13_pacs_integration_testing.md").read_text(encoding="utf-8")
+        kr_integ = (REPO_ROOT / "docs/13_pacs_integration_testing.kr.md").read_text(encoding="utf-8")
+        self.assertIn("13_pacs_integration_testing.kr.md", en_integ)
+        self.assertIn("13_pacs_integration_testing.md", kr_integ)
+
+        bare_testdata_hits: list[str] = []
+        for md_path in sorted((REPO_ROOT / "docs").rglob("*.md")):
+            if "archive" in md_path.relative_to(REPO_ROOT / "docs").parts:
+                continue
+            joined = re.sub(r"\\\n[ \t]*", " ", md_path.read_text(encoding="utf-8"))
+            for lineno, line in enumerate(joined.splitlines(), 1):
+                if "storescu" in line and re.search(r"/dicom/testdata/?(?:\s|$|&|;|'|\"|\))", line):
+                    bare_testdata_hits.append(f"{md_path.relative_to(REPO_ROOT)}:{lineno}: {line.strip()}")
+        self.assertEqual(
+            bare_testdata_hits,
+            [],
+            f"storescu examples must target /dicom/testdata/{{ct,mr,cr}} (not bare /dicom/testdata/): {bare_testdata_hits}",
+        )
+
+    def test_active_markdown_internal_links_and_anchors(self) -> None:
+        def slugify(text: str) -> str:
+            t = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text.strip())
+            protected: list[str] = []
+
+            def _protect(match: re.Match[str]) -> str:
+                protected.append(match.group(1) if match.lastindex else match.group(0))
+                return f"\x00{len(protected) - 1}\x00"
+
+            t = re.sub(r"`([^`]*)`", _protect, t)
+            t = re.sub(r"\\([<>])", _protect, t)
+            t = re.sub(r"<[^>]+>", "", t)
+            t = re.sub(r"\x00(\d+)\x00", lambda m: protected[int(m.group(1))], t)
+            t = re.sub(
+                r"(?<!\w)(?:\*{1,2}|_{1,2}|~~)(?=\S)|(?<=\S)(?:\*{1,2}|_{1,2}|~~)(?!\w)",
+                "",
+                t,
+            )
+            t = t.lower()
+            kept = "".join(ch for ch in t if ch.isalnum() or ch in ("-", "_", " "))
+            return kept.replace(" ", "-")
+
+        def non_fenced_lines(path: Path) -> list[tuple[int, str]]:
+            out: list[tuple[int, str]] = []
+            fence_char = ""
+            fence_len = 0
+            for idx, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                stripped = re.sub(r"^(?:\s*>[ \t]?)+", "", line).strip()
+                m = re.match(r"^(`{3,}|~{3,})(.*)$", stripped)
+                if fence_char:
+                    if m and m.group(1)[0] == fence_char and len(m.group(1)) >= fence_len and not m.group(2).strip():
+                        fence_char = ""
+                        fence_len = 0
+                    continue
+                if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+                    fence_char = m.group(1)[0]
+                    fence_len = len(m.group(1))
+                    continue
+                out.append((idx, line))
+            return out
+
+        def headings_for(path: Path) -> set[str]:
+            found: set[str] = set()
+            counts: dict[str, int] = {}
+            for _, line in non_fenced_lines(path):
+                m = re.match(r"^\s*#{1,6}\s+(.+?)(?:\s+#+)?\s*$", line)
+                if m:
+                    base = slugify(m.group(1))
+                    n = counts.get(base, 0)
+                    counts[base] = n + 1
+                    found.add(f"{base}-{n}" if n else base)
+            return found
+
+        active_md: list[Path] = sorted(REPO_ROOT.glob("*.md"))
+        for p in sorted((REPO_ROOT / "docs").rglob("*.md")):
+            if "archive" not in p.relative_to(REPO_ROOT / "docs").parts:
+                active_md.append(p)
+
+        headings_cache: dict[Path, set[str]] = {}
+        broken: list[str] = []
+        link_re = re.compile(r"\[([^\]]*)\]\(([^)]+)\)")
+
+        for md_path in active_md:
+            rel = md_path.relative_to(REPO_ROOT)
+            for lineno, line in non_fenced_lines(md_path):
+                visible = re.sub(r"`[^`]*`", "", line)
+                for m in link_re.finditer(visible):
+                    raw_url = m.group(2).strip().split()[0].strip("<>")
+                    if not raw_url or raw_url.startswith(("http://", "https://", "mailto:", "ftp:", "tel:", "data:")):
+                        continue
+                    path_part, _, frag = raw_url.partition("#")
+                    target = (md_path.parent / path_part).resolve() if path_part else md_path.resolve()
+                    if not target.exists():
+                        broken.append(f"{rel}:{lineno}: missing target {raw_url}")
+                        continue
+                    if frag and target.suffix.lower() == ".md":
+                        if target not in headings_cache:
+                            headings_cache[target] = headings_for(target)
+                        if frag.lower() not in headings_cache[target]:
+                            broken.append(f"{rel}:{lineno}: missing anchor #{frag} in {target.relative_to(REPO_ROOT)}")
+
+        self.assertEqual(broken, [], f"Broken internal Markdown links/anchors: {broken}")
 
 
 if __name__ == "__main__":
