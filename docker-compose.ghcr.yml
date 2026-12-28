@@ -1,0 +1,18 @@
+# GHCR prebuilt image overlay: run the 5-service stack without compiling Dockerfile locally.
+# Composable with docker-compose.tls.yml and docker-compose.restricted.yml in any -f order.
+services:
+  pacs-server:
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.8.1}
+    pull_policy: ${PACS_PULL_POLICY:-missing}
+  pacs-server-2:
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.8.1}
+    pull_policy: ${PACS_PULL_POLICY:-missing}
+  storescp-receiver:
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.8.1}
+    pull_policy: ${PACS_PULL_POLICY:-missing}
+  mwl-server:
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.8.1}
+    pull_policy: ${PACS_PULL_POLICY:-missing}
+  test-client:
+    image: ${PACS_GHCR_IMAGE:-ghcr.io/kcenon/dcmtk-docker}:${PACS_IMAGE_TAG:-v0.8.1}
+    pull_policy: ${PACS_PULL_POLICY:-missing}

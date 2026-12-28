@@ -46,6 +46,7 @@ fi
 ALL_SERVICES=(pacs-server pacs-server-2 storescp-receiver mwl-server test-client)
 SCP_SERVICES=(pacs-server pacs-server-2 storescp-receiver mwl-server)
 VALID_TESTS=(all echo store find move get pixeldata transfer-syntax load-smoke concurrent-store worklist adhoc-peers adhoc-cmove protocol-coverage tls)
+STACK_HAS_CONTAINERS=false
 
 # ── Helper functions ─────────────────────────────
 info()  { printf "${C_CYAN}>>>${C_RESET} %s\n" "$*"; }
@@ -73,10 +74,22 @@ service_container_id() {
 # profile (#136). Compose records the files, comma-separated, in a label on
 # each container; COMPOSE_PATH_SEPARATOR="," lets COMPOSE_FILE take that list
 # as it is. Without containers, Compose resolves the files itself.
+compose_uses_prebuilt_image() {
+    case "${COMPOSE_FILE:-}" in
+        *docker-compose.ghcr.yml*|*docker-compose.ci-image.yml*|*docker-compose.standalone.yml*)
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
 resolve_stack_compose_files() {
     local mode="${1:-strict}"
     local ids id files stack_files="" file
     local -a list
+    STACK_HAS_CONTAINERS=false
     ids=$(${DC} ps -a -q)
     for id in ${ids}; do
         files=$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project.config_files" }}' "${id}")
@@ -114,6 +127,7 @@ resolve_stack_compose_files() {
             exit 1
         fi
     done
+    STACK_HAS_CONTAINERS=true
     export COMPOSE_PATH_SEPARATOR=,
     export COMPOSE_FILE="${stack_files}"
     info "Keeping the compose files of the existing stack: ${stack_files}"
@@ -295,10 +309,84 @@ print_status_table() {
 
 # ── Commands ─────────────────────────────────────
 cmd_up() {
+    local flag_ghcr=false flag_pull=false flag_build=false
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --ghcr)  flag_ghcr=true ;;
+            --pull)  flag_pull=true ;;
+            --build) flag_build=true ;;
+            *)
+                err "Unknown option for 'up': $1"
+                echo "Usage: ./pacs.sh up [--ghcr | --pull | --build]" >&2
+                exit 1
+                ;;
+        esac
+        shift
+    done
+
+    if [ "${flag_build}" = true ] && { [ "${flag_ghcr}" = true ] || [ "${flag_pull}" = true ]; }; then
+        err "Conflicting options: --build cannot be combined with --ghcr or --pull"
+        exit 1
+    fi
+
     ensure_env
     use_stack_compose_files
-    info "Building and starting all services..."
-    ${DC} up -d --build
+
+    local env_use_ghcr
+    env_use_ghcr=$(read_env_value "PACS_USE_GHCR" "false")
+    case "${env_use_ghcr}" in
+        true|false|"") ;;
+        *)
+            err "Invalid PACS_USE_GHCR='${env_use_ghcr}' (expected true or false)"
+            exit 1
+            ;;
+    esac
+
+    local want_ghcr=false
+    if [ "${flag_ghcr}" = true ] || [ "${flag_pull}" = true ]; then
+        want_ghcr=true
+    elif [ "${flag_build}" = false ] && [ "${env_use_ghcr}" = "true" ]; then
+        want_ghcr=true
+    fi
+
+    if [ "${STACK_HAS_CONTAINERS}" = true ]; then
+        if [ "${flag_build}" = true ] && compose_uses_prebuilt_image; then
+            err "Existing stack uses prebuilt image overlay; run './pacs.sh down' before '--build'"
+            exit 1
+        fi
+        if { [ "${flag_ghcr}" = true ] || [ "${flag_pull}" = true ]; } && ! compose_uses_prebuilt_image; then
+            err "Existing stack was started without docker-compose.ghcr.yml; run './pacs.sh down' before '--ghcr' or '--pull'"
+            exit 1
+        fi
+    elif [ "${want_ghcr}" = true ]; then
+        local existing_cf
+        existing_cf=$(read_env_value "COMPOSE_FILE" "")
+        case "${existing_cf}" in
+            *docker-compose.ghcr.yml*|*docker-compose.ci-image.yml*|*docker-compose.standalone.yml*)
+                ;;
+            "")
+                export COMPOSE_PATH_SEPARATOR=,
+                export COMPOSE_FILE="docker-compose.yml,docker-compose.ghcr.yml"
+                ;;
+            *)
+                local sep="${COMPOSE_PATH_SEPARATOR:-:}"
+                export COMPOSE_FILE="${existing_cf}${sep}docker-compose.ghcr.yml"
+                ;;
+        esac
+    fi
+
+    local up_args=(-d)
+    if [ "${want_ghcr}" = true ] || compose_uses_prebuilt_image; then
+        up_args+=(--no-build)
+        if [ "${flag_pull}" = true ]; then
+            up_args+=(--pull always)
+        fi
+        info "Starting all services from prebuilt image..."
+    else
+        up_args+=(--build)
+        info "Building and starting all services..."
+    fi
+    ${DC} up "${up_args[@]}"
 
     local timeout="${PACS_UP_TIMEOUT:-180}"
     if wait_for_services "${timeout}" "${ALL_SERVICES[@]}"; then
@@ -499,7 +587,7 @@ cmd_reset() {
     ${DC} down -v
 
     ok "Volumes removed. Restarting..."
-    cmd_up
+    cmd_up "$@"
 }
 
 cmd_clean() {
@@ -704,7 +792,9 @@ ${C_BOLD}Usage:${C_RESET}
   ./pacs.sh <command> [options]
 
 ${C_BOLD}Commands:${C_RESET}
-  ${C_GREEN}up${C_RESET}                Build and start all services
+  ${C_GREEN}up${C_RESET} [--ghcr | --pull | --build]
+                    Start all services (local build by default; --ghcr uses
+                    prebuilt GHCR image with --no-build; --pull forces pull)
   ${C_GREEN}down${C_RESET}              Stop all services
   ${C_GREEN}status${C_RESET}            Show service health, ports, and AE titles
   ${C_GREEN}test${C_RESET} [suite]      Run tests (all, echo, store, find, move, get, pixeldata,
@@ -728,7 +818,9 @@ ${C_BOLD}Commands:${C_RESET}
   ${C_GREEN}help${C_RESET}              Show this help message
 
 ${C_BOLD}Examples:${C_RESET}
-  ./pacs.sh up                    # Start everything
+  ./pacs.sh up                    # Build locally and start everything
+  ./pacs.sh up --ghcr             # Start from prebuilt GHCR image (no build)
+  ./pacs.sh up --pull             # Pull latest tag from GHCR and start
   ./pacs.sh test                  # Run all tests
   ./pacs.sh test echo             # Run only C-ECHO tests
   ./pacs.sh logs pacs-server      # Tail primary PACS logs
@@ -824,7 +916,11 @@ cmd_add_peer() {
     fi
     info "Registered ad-hoc peer: ${entry}"
     info "Restarting PACS services to apply..."
-    ${DC} up -d pacs-server pacs-server-2
+    if compose_uses_prebuilt_image; then
+        ${DC} up -d --no-build pacs-server pacs-server-2
+    else
+        ${DC} up -d pacs-server pacs-server-2
+    fi
     if wait_for_services "${PACS_RESTART_WAIT_TIMEOUT:-60}" pacs-server pacs-server-2; then
         ok "Peer '${name}' is now a valid C-MOVE destination"
         info "EXTRA_PEERS=${newval}"
